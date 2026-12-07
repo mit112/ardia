@@ -292,6 +292,25 @@ pub fn feed_latest(xml: &str, allowed: &[&str], os: &str) -> Option<String> {
     latest_eligible(xml, allowed, os, None)
 }
 
+pub fn feed_versions(xml: &str, allowed: &[&str]) -> Vec<String> {
+    if !looks_like_feed(xml) {
+        return Vec::new();
+    }
+    let plain = without_sections(&without_sections(xml, "<!--", "-->"), "<![CDATA[", "]]>");
+    items(&plain)
+        .into_iter()
+        .filter(|item| {
+            tag(item, "sparkle:channel").is_none_or(|channel| allowed.contains(&channel))
+        })
+        .filter_map(|item| {
+            let head = item.split("<sparkle:deltas>").next().unwrap_or(item);
+            tag(head, "sparkle:shortVersionString")
+                .or_else(|| attribute(head, "sparkle:shortVersionString"))
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
 fn latest_eligible(xml: &str, allowed: &[&str], os: &str, current: Option<&str>) -> Option<String> {
     if xml.len() > FEED_LIMIT {
         return None;
@@ -612,6 +631,27 @@ mod tests {
             .as_deref(),
             Some("139")
         );
+    }
+
+    #[test]
+    fn the_feed_lists_the_versions_each_channel_may_take() {
+        let feed = r#"<rss><channel>
+            <item><sparkle:channel>nightly</sparkle:channel><sparkle:version>151</sparkle:version>
+                <sparkle:shortVersionString>0.2.51-nightly.4</sparkle:shortVersionString></item>
+            <item><sparkle:version>147</sparkle:version>
+                <sparkle:shortVersionString>0.2.50</sparkle:shortVersionString></item>
+            <item><enclosure url="x" sparkle:version="146" sparkle:shortVersionString="0.2.49"/></item>
+            <item><sparkle:channel>beta</sparkle:channel>
+                <sparkle:shortVersionString>0.3.0-beta.1</sparkle:shortVersionString></item>
+            <!-- <item><sparkle:shortVersionString>9.9.9</sparkle:shortVersionString></item> -->
+            <item><sparkle:version>140</sparkle:version></item>
+        </channel></rss>"#;
+        assert_eq!(
+            feed_versions(feed, &["nightly"]),
+            ["0.2.51-nightly.4", "0.2.50", "0.2.49"]
+        );
+        assert_eq!(feed_versions(feed, &[]), ["0.2.50", "0.2.49"]);
+        assert!(feed_versions("not a feed", &["nightly"]).is_empty());
     }
 
     #[test]

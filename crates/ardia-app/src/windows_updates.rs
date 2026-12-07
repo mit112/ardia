@@ -265,9 +265,9 @@ pub fn allowed_redirect(target: &url::Url) -> bool {
             .is_some_and(|host| RELEASE_HOSTS.contains(&host))
 }
 
-fn fetch_following(
+pub fn fetch_following(
     transport: &dyn Transport,
-    feed: &Feed,
+    follows_redirects: bool,
     url: &str,
     deadline: Duration,
     sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
@@ -290,28 +290,34 @@ fn fetch_following(
         current = current
             .join(&location)
             .ok()
-            .filter(|target| feed.follows_redirects && allowed_redirect(target))
+            .filter(|target| follows_redirects && allowed_redirect(target))
             .ok_or(Failure::Redirect(location))?;
     }
     Err(Failure::Redirect("more than five redirects".to_owned()))
 }
 
-fn fetch_capped(
+pub fn fetch_capped(
     transport: &dyn Transport,
-    feed: &Feed,
+    follows_redirects: bool,
     url: &str,
     limit: usize,
 ) -> Result<(u16, Vec<u8>), Failure> {
     let mut body = Vec::new();
     let mut over = false;
-    let status = fetch_following(transport, feed, url, FEED_DEADLINE, &mut |chunk| {
-        if body.len() + chunk.len() > limit {
-            over = true;
-            return Err(std::io::Error::other("over its size limit"));
-        }
-        body.extend_from_slice(chunk);
-        Ok(())
-    })?;
+    let status = fetch_following(
+        transport,
+        follows_redirects,
+        url,
+        FEED_DEADLINE,
+        &mut |chunk| {
+            if body.len() + chunk.len() > limit {
+                over = true;
+                return Err(std::io::Error::other("over its size limit"));
+            }
+            body.extend_from_slice(chunk);
+            Ok(())
+        },
+    )?;
     if over {
         return Err(Failure::Refused(UpdateError::TooLarge));
     }
@@ -324,7 +330,12 @@ pub fn check(
     install: &Install,
     channel: UpdateChannel,
 ) -> Result<Checked, Failure> {
-    let (status, envelope) = fetch_capped(transport, feed, &feed.url(channel), MAX_ENVELOPE_BYTES)?;
+    let (status, envelope) = fetch_capped(
+        transport,
+        feed.follows_redirects,
+        &feed.url(channel),
+        MAX_ENVELOPE_BYTES,
+    )?;
     if status == 404 {
         return Ok(Checked::UpToDate);
     }
@@ -793,37 +804,14 @@ pub fn download(
         .create_new(true)
         .open(&partial)
         .map_err(io)?;
-    let mut hasher = Sha256::new();
-    let mut written: u64 = 0;
-    let mut over = false;
-    let status = fetch_following(
+    let finished = fetch_signed_file(
         transport,
-        feed,
+        feed.follows_redirects,
         &offer.url,
-        DOWNLOAD_DEADLINE,
-        &mut |chunk| {
-            written += chunk.len() as u64;
-            if written > offer.bytes {
-                over = true;
-                return Err(std::io::Error::other("larger than the signed size"));
-            }
-            hasher.update(chunk);
-            file.write_all(chunk)
-        },
+        offer.bytes,
+        &offer.sha256,
+        &mut file,
     );
-    let finished = match status {
-        _ if over => Err(Failure::Checksum),
-        Err(failure) => Err(failure),
-        Ok(Ok(status)) if (200..300).contains(&status) => Ok(()),
-        Ok(Ok(status)) => Err(Failure::Download(format!("status {status}"))),
-        Ok(Err(error)) => Err(Failure::Download(describe_net(&error))),
-    }
-    .and_then(|()| {
-        (written == offer.bytes && hasher.finalize()[..] == offer.sha256)
-            .then_some(())
-            .ok_or(Failure::Checksum)
-    })
-    .and_then(|()| file.sync_all().map_err(io));
     drop(file);
     if let Err(failure) = finished {
         std::fs::remove_file(&partial).ok();
@@ -837,6 +825,50 @@ pub fn download(
     Ok(Ready {
         offer: offer.clone(),
         path,
+    })
+}
+
+pub fn fetch_signed_file(
+    transport: &dyn Transport,
+    follows_redirects: bool,
+    url: &str,
+    bytes: u64,
+    sha256: &[u8; SHA256_BYTES],
+    file: &mut File,
+) -> Result<(), Failure> {
+    let mut hasher = Sha256::new();
+    let mut written: u64 = 0;
+    let mut over = false;
+    let status = fetch_following(
+        transport,
+        follows_redirects,
+        url,
+        DOWNLOAD_DEADLINE,
+        &mut |chunk| {
+            written += chunk.len() as u64;
+            if written > bytes {
+                over = true;
+                return Err(std::io::Error::other("larger than the signed size"));
+            }
+            hasher.update(chunk);
+            file.write_all(chunk)
+        },
+    );
+    match status {
+        _ if over => Err(Failure::Checksum),
+        Err(failure) => Err(failure),
+        Ok(Ok(status)) if (200..300).contains(&status) => Ok(()),
+        Ok(Ok(status)) => Err(Failure::Download(format!("status {status}"))),
+        Ok(Err(error)) => Err(Failure::Download(describe_net(&error))),
+    }
+    .and_then(|()| {
+        (written == bytes && hasher.finalize()[..] == *sha256)
+            .then_some(())
+            .ok_or(Failure::Checksum)
+    })
+    .and_then(|()| {
+        file.sync_all()
+            .map_err(|error| Failure::Download(error.to_string()))
     })
 }
 
@@ -1504,7 +1536,7 @@ mod tests {
         assert_eq!(
             fetch_following(
                 &*slow,
-                &test_feed(),
+                test_feed().follows_redirects,
                 &started,
                 Duration::from_millis(100),
                 &mut sink
@@ -1513,7 +1545,13 @@ mod tests {
             "two 60 ms hops overrun a 100 ms budget instead of each getting the whole of it"
         );
         assert_eq!(
-            fetch_following(&*slow, &test_feed(), &started, Duration::ZERO, &mut sink),
+            fetch_following(
+                &*slow,
+                test_feed().follows_redirects,
+                &started,
+                Duration::ZERO,
+                &mut sink
+            ),
             Ok(Err(NetError::TimedOut))
         );
     }

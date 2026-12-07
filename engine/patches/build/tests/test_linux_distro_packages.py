@@ -446,19 +446,16 @@ class PackageManagerMarkerTests(unittest.TestCase):
             self.assertEqual(subprocess.run(['sh', '-ec', local]).returncode, 0)
             self.assertEqual((app / 'lib/ardia/package-manager').read_text(), 'flatpak\n')
 
-    def test_only_the_flathub_manifest_tells_the_app_flathub_installed_it(self):
-        def marker_line(manifest):
+    def test_only_the_release_bundle_is_marked_and_the_flathub_manifest_is_left_unmarked(self):
+        def marker_lines(manifest):
             return [line for line in manifest['modules'][1]['build-commands'] if formats.PACKAGE_MANAGER_MARKER in line]
-        self.assertIn(' echo flatpak > ', marker_line(formats.flatpak_manifest(FlatpakTests.SOURCE))[0])
-        self.assertIn(' echo flathub > ', marker_line(formats.flatpak_manifest(FlatpakTests.SOURCE, 'flathub'))[0])
-        for manager in ('rpm', 'pacman', '', None):
-            with self.assertRaisesRegex(ValueError, 'marked flatpak'):
-                formats.flatpak_manifest(FlatpakTests.SOURCE, manager)
+        self.assertIn(' echo flatpak > ', marker_lines(formats.flatpak_manifest(FlatpakTests.SOURCE))[0])
+        self.assertEqual(marker_lines(formats.flatpak_manifest(FlatpakTests.SOURCE, bundle=False)), [])
         with tempfile.TemporaryDirectory() as scratch:
             result = run(sys.executable, LINUX / 'linux_formats.py', 'flathub', '--version', '0.2.49', '--sha256', DIGEST, '--out', scratch)
             self.assertEqual(result.returncode, 0, result.stderr)
             manifest = json.loads((pathlib.Path(scratch) / 'dev.ardia.Ardia.json').read_text())
-        self.assertIn(' echo flathub > ', marker_line(manifest)[0])
+        self.assertEqual(marker_lines(manifest), [])
 
     def test_the_arch_package_writes_the_same_marker_the_formats_write(self):
         line = f"""  printf '%s\\n' {formats.package_manager_line('pacman')} > "$pkgdir/usr/lib/ardia/{formats.PACKAGE_MANAGER_MARKER}"\n"""

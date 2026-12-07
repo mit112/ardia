@@ -151,16 +151,16 @@ request until the tarball is uploaded to that release or the next stable ships w
 
 ### What changes in Ardia
 
-The origin isn't visible from inside the sandbox (a bundle installs from a disabled `ardia-origin` remote, Flathub
-from `flathub`, and `/.flatpak-info` names neither), so the build says which it is: `linux_formats.py flathub` writes
-the manifest with `flathub` in `/app/lib/ardia/package-manager`, where the release bundle's manifest writes `flatpak`
-(`flatpak_manifest(source, manager)`). The GPUI app's update dialog reads that marker (`scripts/linux/linux-port.md` ›
-Updates and kill switches): a Flathub install is told that `flatpak update` or the software centre installs a stable
-release once Flathub has published it, and the release page for a nightly, which Flathub doesn't carry; the bundle keeps
-the release page and the new `.flatpak`. Flathub builds a release after the GitHub release is out (above), so for a
-while after the dialog first offers a stable release, `flatpak update` can still find nothing new; it installs the
-release as soon as Flathub publishes it. Nothing else changes in the app, and the dashboard counts the two apart
-(`update_offers_managed_flathub`, `update_offers_managed_flatpak`).
+The GPUI app's update alert reads a one-line marker, `/app/lib/ardia/package-manager`, to tell installs apart
+(`scripts/linux/linux-port.md` › Updates and kill switches). The release bundle's manifest writes `flatpak`, so the bundle
+is told to install the new `.flatpak` from the release page. The Flathub manifest (`linux_formats.py flathub`) writes
+none, so until the submission is live a Flathub build gets the generic steps ("update it through its package manager,
+or download from the release page"), which stay true. The origin isn't visible from inside the sandbox (a bundle
+installs from a disabled `ardia-origin` remote, Flathub from `flathub`, and `/.flatpak-info` names neither), so once
+Flathub publishes Ardia, the follow-up is a `flathub` marker from that manifest and steps that name `flatpak update`
+or the software centre for a stable release, keeping the release page for a nightly, which Flathub doesn't carry.
+Flathub builds a release after the GitHub release is out (above), so those steps have to allow for `flatpak update`
+finding nothing new for a while.
 
 Someone on the bundle moves to Flathub without losing data, since both use `~/.var/app/dev.ardia.Ardia`:
 

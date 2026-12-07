@@ -668,6 +668,27 @@
       "detected": false
     },
     {
+      "id": "update:linux-gpui-feed",
+      "source": "update",
+      "guard": "Linux GPUI app (linux_updates.rs): only a release build (ARDIA_RELEASE_VERSION) with a data folder checks, and a scratch instance only against an ARDIA_UPDATE_FEED of the exact form http://127.0.0.1:<port>/, which follows no redirects; it reads the latest release's appcast.xml (at most 8 MiB, following at most five redirects, each only over HTTPS on the default port to github.com, objects.githubusercontent.com or release-assets.githubusercontent.com) only for version strings ardia-update-core parses, keeps those newer than this build on its channel, and trusts none until that version's Ardia-<V>-linux-update.txt (at most 4096 bytes) and its 64-byte .sig verify against the pinned LINUX_UPDATE_PUBLIC_KEY and the manifest names the same version; the package streams into Updates/<V>/<name>.<random>.partial, created with create_new and mode 0600 in a 0700 folder, refused past the signed size, and is renamed only when its size and SHA-256 match; the helper verifies the manifest, signature and package again before installing (update:linux-manifest) and is read only as its last line against a fixed list of reasons; the install's kind comes only from lib/ardia/ardia-update kind's last line (at most 64 bytes, one of a fixed set), the package-manager marker beside it only as one of three exact names within 64 bytes, and /etc/yum.repos.d/ardia.repo and /etc/zypp/repos.d/ardia.repo (at most 64 KiB) only as whether an [ardia] section is enabled, so none of them reaches a command line",
+      "checks": [
+        "crates/ardia-app/src/linux_updates.rs#pub fn check(",
+        "crates/ardia-app/src/linux_updates.rs#pub fn download(",
+        "crates/ardia-app/src/linux_updates.rs#pub fn local(",
+        "crates/ardia-app/src/linux_updates.rs#pub fn install_outcome(",
+        "crates/ardia-app/src/windows_updates.rs#pub fn allowed_redirect(",
+        "crates/ardia-app/src/linux_update_kind.rs#pub fn read_kind(",
+        "crates/ardia-app/src/linux_update_kind.rs#pub fn read_marker(",
+        "crates/ardia-app/src/linux_update_kind.rs#pub fn repository_enabled(",
+        "crates/ardia-app/src/linux_updates_tests.rs#fn a_manifest_that_fails_its_signature_or_names_another_version_is_refused",
+        "crates/ardia-app/src/linux_updates_tests.rs#fn a_package_that_doesnt_match_its_manifest_is_thrown_away",
+        "crates/ardia-app/src/linux_updates_tests.rs#fn a_redirect_off_github_is_refused",
+        "crates/ardia-app/src/linux_updates_tests.rs#fn only_a_local_test_feed_replaces_the_release_feed",
+        "crates/ardia-app/src/linux_update_kind.rs#fn the_marker_names_only_the_managers_ardia_packages_for"
+      ],
+      "detected": false
+    },
+    {
       "id": "update:windows-manifest",
       "source": "update",
       "guard": "windows-update.json and its 64-byte windows-update.json.sig are checked only by ardia-update-verify (ardia-update-core) against the pinned windows-update.pem: anything unsigned, tampered, malformed, oversized or outside the allowed HTTPS prefix is refused; the shared hostile list runs through the verifier binary",

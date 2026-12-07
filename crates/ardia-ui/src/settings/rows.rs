@@ -409,6 +409,17 @@ pub const APP_ICON_PLACES: &str = if cfg!(target_os = "macos") {
     "Shown on Ardia's windows, in the taskbar and the app switcher."
 };
 
+pub const AUTO_UPDATE_TITLE: &str = if cfg!(target_os = "linux") {
+    "Download updates automatically"
+} else {
+    "Install updates automatically"
+};
+const AUTO_UPDATE_EXPLAINS: &str = if cfg!(target_os = "linux") {
+    "Downloads updates in the background so Update installs them in one step."
+} else {
+    "Installs updates on the next restart."
+};
+
 const fn row(
     id: &'static str,
     pane: Pane,
@@ -732,8 +743,8 @@ pub const ROWS: &[Row] = &[
         .says("Computers syncing with this one.")
         .keys("devices computers macs remove device")
         .when(When::SyncOn, "Turn on Sync to use this"),
-    row("general.autoUpdate", General, "Updates", "Install updates automatically", Control::Custom(C::AutoUpdate))
-        .explains("Installs updates on the next restart.")
+    row("general.autoUpdate", General, "Updates", AUTO_UPDATE_TITLE, Control::Custom(C::AutoUpdate))
+        .explains(AUTO_UPDATE_EXPLAINS)
         .keys("update install sparkle check for updates automatically automatic updates")
         .when(When::Updater, ""),
     row("general.updateChannel", General, "Updates", "Update channel", Control::Custom(C::UpdateChannel))

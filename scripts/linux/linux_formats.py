@@ -408,7 +408,7 @@ def deb_md5sums(tree):
 
 APP_LIBRARY_NAME = 'libardia_app.so'
 PACKAGE_MANAGER_MARKER = 'package-manager'
-PACKAGE_MANAGERS = ('pacman', 'rpm', 'flatpak', 'flathub')
+PACKAGE_MANAGERS = ('pacman', 'rpm', 'flatpak')
 
 
 def package_manager_line(manager):
@@ -653,9 +653,7 @@ def build_rpm(root, destination, version, payload=RPM_PAYLOAD):
         return rpmbuild(tree, destination, version, payload)
 
 
-def flatpak_manifest(source, manager='flatpak'):
-    if manager not in ('flatpak', 'flathub'):
-        raise ValueError(f'a Flatpak is marked flatpak (the release bundle) or flathub, not {manager!r}')
+def flatpak_manifest(source, bundle=True):
     if set(source) == {'dir'}:
         payload_source = {'type': 'dir', 'path': source['dir']}
     elif set(source) in ({'url', 'sha256'}, {'path', 'sha256'}) and re.fullmatch(r'[0-9a-f]{64}', source['sha256']):
@@ -680,7 +678,7 @@ def flatpak_manifest(source, manager='flatpak'):
                 'install -d /app/lib /app/bin',
                 'cp -a lib/ardia /app/lib/ardia',
                 'chmod 0755 /app/lib/ardia/chrome-sandbox',
-                f"test -f /app/lib/ardia/{APP_LIBRARY_NAME} && echo {package_manager_line(manager)} > /app/lib/ardia/{PACKAGE_MANAGER_MARKER}",
+                *([f"test -f /app/lib/ardia/{APP_LIBRARY_NAME} && echo {package_manager_line('flatpak')} > /app/lib/ardia/{PACKAGE_MANAGER_MARKER}"] if bundle else []),
                 'ln -s ../lib/ardia/ardia-launch /app/bin/ardia',
                 'install -Dm644 cobalt.ini /app/etc/cobalt.ini',
                 f'sed -e "s/^Icon=ardia$/Icon={FLATPAK_ID}/" share/applications/ardia.desktop > {FLATPAK_ID}.desktop',
@@ -821,11 +819,11 @@ def release_date(version, notes=RELEASE_NOTES):
     return min(built, datetime.datetime.strptime(note['date'], '%Y-%m-%d').replace(tzinfo=datetime.timezone.utc))
 
 
-def write_flatpak_manifest(folder, version, source, screenshots_ref=None, manager='flatpak'):
+def write_flatpak_manifest(folder, version, source, screenshots_ref=None, bundle=True):
     rpm_version(version)
     folder.mkdir(parents=True, exist_ok=True)
     manifest = folder / f'{FLATPAK_ID}.json'
-    manifest.write_text(json.dumps(flatpak_manifest(source, manager), indent=2) + '\n')
+    manifest.write_text(json.dumps(flatpak_manifest(source, bundle), indent=2) + '\n')
     (folder / f'{FLATPAK_ID}.metainfo.xml').write_text(flatpak_metainfo(version, release_date(version), screenshots_ref))
     (folder / 'cobalt.ini').write_text(COBALT_INI)
     (folder / 'flathub.json').write_text(json.dumps(FLATHUB_JSON, indent=2) + '\n')
@@ -1055,7 +1053,7 @@ def main():
         elif args.command == 'rpm':
             print(rpmbuild(args.tree.resolve(), args.destination.resolve(), args.version, RPM_FAST_PAYLOAD if args.fast else RPM_PAYLOAD))
         else:
-            print(write_flatpak_manifest(args.out, args.version, {'url': release_tarball_url(args.version), 'sha256': args.sha256}, args.screenshots_ref, 'flathub'))
+            print(write_flatpak_manifest(args.out, args.version, {'url': release_tarball_url(args.version), 'sha256': args.sha256}, args.screenshots_ref, bundle=False))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 

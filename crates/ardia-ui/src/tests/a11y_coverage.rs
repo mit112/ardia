@@ -864,7 +864,7 @@ const OLD: &[Old] = &[
         "{setting(\"general.autoUpdate\").title}",
         S::GeneralFull,
         Role::Switch,
-        Exactly("Install updates automatically"),
+        Exactly(crate::settings::rows::AUTO_UPDATE_TITLE),
     ),
     old(
         "sidebar/SelectedRowPill.tsx",
