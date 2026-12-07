@@ -1229,13 +1229,16 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
     Update when it isn't downloaded yet (which downloads first), runs
     `pkexec --disable-internal-agent <helper> install <folder>` for a `.deb` or tarball, or the helper as the user with
     `APPIMAGE` and `APPDIR` for an AppImage, with a 10 min deadline, reading only its last line as the engine does. The
-    helper verifies everything again as root (Self-update helper). On `installed <V>` Ardia quits the way the Mac's
-    Update does (`request_quit_to_relaunch`, so the usual close warnings apply) and, once it has exited, starts
-    `<lib dir>/ardia-launch` (the AppImage file for an AppImage) through the same pipe-closed waiter the graphics
-    fallback uses. A failure opens an alert that says why (no password prompt could open, another update was
-    installing, it timed out, the download didn't match) with Open Release Page and Later; a `signature`,
-    `checksum`, `manifest` or `notNewer` failure deletes the download, any other keeps it for another try. Nothing
-    installs on quit: the password prompt needs the click.
+    helper verifies everything again as root (Self-update helper). No check or second install runs while it does.
+    On `installed <V>` (or `notNewer`, when that version is already on disk) Ardia quits the way the Mac's Update
+    does (`request_quit_to_relaunch`, so the usual close warnings apply), and `hosted_desktop::stop()`, once that quit
+    reaches it, starts `<lib dir>/ardia-launch` (the AppImage file for an AppImage) through the same pipe-closed waiter
+    the graphics fallback uses, so it opens after Ardia has exited. If that quit is cancelled, the button stays lit and
+    Update only asks to quit again; no check runs until Ardia relaunches. A dismissed password prompt (pkexec exits
+    126) changes nothing. Any other failure opens an alert that says why (no password prompt could open, another
+    update was installing, it timed out, the download didn't match) with Open Release Page and Later; a `signature`,
+    `checksum` or `manifest` failure deletes the download, any other keeps it for another try. Nothing installs on
+    quit: the password prompt needs the click.
   - **Package-manager installs.** A newer release lights the Update button; clicking it opens the alert with that
     install's steps, Open Release Page and Later, naming a command only where its channel exists:
     - Arch: build the new `ardia-bin` source package with `makepkg -si` (`ardia-bin` isn't on the AUR yet, so no AUR
@@ -1249,7 +1252,7 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
       release page. An `unsupported` install gets the release page.
   - **Telemetry.** `linux_update_checks`, `linux_update_check_failures`, `linux_update_downloads`,
     `linux_update_download_failures`, `linux_update_installs`, `linux_update_install_failures`,
-    `linux_update_install_password_failures`, `linux_update_relaunches`,
+    `linux_update_install_password_failures`, `linux_update_install_cancels`, `linux_update_relaunches`,
     `linux_update_offers_<pacman|rpm|flatpak|package>` (counted once the alert with that install's steps has opened,
     under the consent its check began with), `linux_update_release_page_opens` and `linux_update_notices_dismissed`,
     plus the Mac's `update_checks_scheduled_*`, `update_button_shown` and `update_button_clicks`. Watch installs against

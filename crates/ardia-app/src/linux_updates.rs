@@ -415,12 +415,16 @@ pub fn run_helper(command: &mut Command, deadline: Duration) -> HelperRun {
             _ => break None,
         }
     };
-    let timed_out = exit.is_none();
-    if timed_out {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    let (exit, timed_out) = match exit {
+        Some(status) => (Some(status), false),
+        None if child.kill().is_ok() => {
+            let _ = child.wait();
+            (None, true)
+        }
+        None => (child.wait().ok(), false),
+    };
     let output = reader
+        .filter(|_| !timed_out)
         .and_then(|reader| reader.join().ok())
         .unwrap_or_default();
     HelperRun {
@@ -535,8 +539,10 @@ pub fn install_outcome(version: &str, run: &HelperRun, through_pkexec: bool) -> 
     {
         return Installed::Failed(reason);
     }
-    if through_pkexec && matches!(run.exit, Some(126 | 127)) {
-        return Installed::Failed("polkit");
+    match run.exit {
+        Some(126) if through_pkexec => return Installed::Failed("cancelled"),
+        Some(127) if through_pkexec => return Installed::Failed("polkit"),
+        _ => {}
     }
     Installed::Failed("install")
 }
@@ -597,7 +603,6 @@ pub fn relaunch_program(
     lib_dir
         .map(|dir| dir.join(LAUNCHER))
         .filter(|launcher| executable(launcher))
-        .or_else(|| std::env::current_exe().ok())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -762,14 +767,27 @@ impl Backend {
         let Some(helper) = self.lib_dir.as_ref().map(|dir| dir.join(HELPER_NAME)) else {
             return false;
         };
+        {
+            let mut shared = self.shared.lock();
+            if shared.running {
+                return false;
+            }
+            shared.running = true;
+        }
         let env = self.env.clone();
+        let shared = self.shared.clone();
         let started = crate::counted::thread_under(
             "linux-update-install",
             crate::counted::token(),
-            move || finish(install(&helper, &ready, &env)),
+            move || {
+                let installed = install(&helper, &ready, &env);
+                shared.lock().running = false;
+                finish(installed);
+            },
         );
         if let Err(problem) = started {
             log::warn!("[updater] couldn't start the Linux update install: {problem}");
+            self.shared.lock().running = false;
             return false;
         }
         true

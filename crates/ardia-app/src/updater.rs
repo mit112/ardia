@@ -2343,19 +2343,7 @@ mod platform {
 mod platform;
 
 #[cfg(target_os = "linux")]
-pub(crate) use platform::present_notice;
-
-pub fn relaunch_into_update(app: &crate::coordinator::AppCoordinator) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        platform::relaunch_into_update(app)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = app;
-        false
-    }
-}
+pub(crate) use platform::{present_notice, relaunch_into_update};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod platform {

@@ -46,7 +46,7 @@ thread_local! {
     static ATTACHED: RefCell<Option<Attached>> = const { RefCell::new(None) };
     static PREFS: RefCell<Option<Prefs>> = const { RefCell::new(None) };
     static FOUND: RefCell<Option<Found>> = const { RefCell::new(None) };
-    static INSTALLING: Cell<bool> = const { Cell::new(false) };
+    static NOTICE_OPEN: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn attach(coordinator: &Arc<AppCoordinator>) {
@@ -319,50 +319,57 @@ fn deliver(
 }
 
 fn install_ready(backend: &Backend, ready: Ready, channel: UpdateChannel) {
-    if INSTALLING.with(|installing| installing.replace(true)) {
-        return;
-    }
     let coordinator = attached_coordinator();
     let after = backend.clone();
     let shown = ready.clone();
-    let started = backend.install_ready(ready, move |installed| {
+    backend.install_ready(ready, move |installed| {
         later_on(&coordinator, Duration::ZERO, move || {
             finish_install(&after, shown, channel, installed)
         });
     });
-    if !started {
-        INSTALLING.with(|installing| installing.set(false));
+}
+
+fn relaunch_for(backend: &Backend, kind: ardia_update_core::PackageKind) -> Option<Relaunch> {
+    let program = backend.relaunch_program(kind)?;
+    with_attached(|attached| Relaunch {
+        program,
+        data_dir: attached
+            .scratch
+            .then(|| attached.data_dir.clone())
+            .flatten(),
+        background: attached.background,
+    })
+}
+
+fn installed_awaiting_relaunch() -> bool {
+    RELAUNCH.lock().is_some()
+}
+
+fn quit_to_relaunch() {
+    if let Some(coordinator) = attached_coordinator().upgrade() {
+        coordinator.request_quit_to_relaunch();
     }
 }
 
 fn finish_install(backend: &Backend, ready: Ready, channel: UpdateChannel, installed: Installed) {
-    INSTALLING.with(|installing| installing.set(false));
+    let version = ready.offer.version.clone();
     match installed {
-        Installed::Done => {
-            ardia_telemetry::counts::count("linux_update_installs");
+        Installed::Done | Installed::Failed("notNewer") => {
+            if installed == Installed::Done {
+                ardia_telemetry::counts::count("linux_update_installs");
+            }
             backend.forget_ready();
-            drop_offer();
-            let Some(coordinator) = attached_coordinator().upgrade() else {
-                return;
-            };
-            *RELAUNCH.lock() = backend
-                .relaunch_program(ready.kind)
-                .map(|program| Relaunch {
-                    program,
-                    data_dir: with_attached(|attached| {
-                        attached
-                            .scratch
-                            .then(|| attached.data_dir.clone())
-                            .flatten()
-                    })
-                    .flatten(),
-                    background: with_attached(|attached| attached.background).unwrap_or(false),
-                });
-            log::info!(
-                "[updater] Ardia {} is installed; relaunching into it",
-                ready.offer.version
-            );
-            coordinator.request_quit_to_relaunch();
+            *RELAUNCH.lock() = relaunch_for(backend, ready.kind);
+            set_pending(Some(PendingUpdate {
+                version: display_version(&version),
+                downloaded: true,
+            }));
+            log::info!("[updater] Ardia {version} is installed; relaunching into it");
+            quit_to_relaunch();
+        }
+        Installed::Failed("cancelled") => {
+            ardia_telemetry::counts::count("linux_update_install_cancels");
+            log::info!("[updater] the password prompt for Ardia {version} was dismissed");
         }
         Installed::Failed(reason) => {
             ardia_telemetry::counts::count(if reason == "polkit" {
@@ -370,45 +377,47 @@ fn finish_install(backend: &Backend, ready: Ready, channel: UpdateChannel, insta
             } else {
                 "linux_update_install_failures"
             });
-            log::warn!(
-                "[updater] Ardia {} didn't install: {reason}",
-                ready.offer.version
-            );
+            log::warn!("[updater] Ardia {version} didn't install: {reason}");
             if updates::discards_download(&installed) {
                 backend.forget_ready();
                 if channel == current_channel() {
                     set_pending(Some(PendingUpdate {
-                        version: display_version(&ready.offer.version),
+                        version: display_version(&version),
                         downloaded: false,
                     }));
                 }
             }
             show(kind::install_failed(
-                &ready.offer.version,
-                &display_version(&ready.offer.version),
+                &version,
+                &display_version(&version),
                 reason,
             ));
         }
     }
 }
 
-pub fn relaunch_into_update(app: &AppCoordinator) -> bool {
-    if !app.quit_relaunches() {
-        return false;
+fn take_relaunch(quit_relaunches: bool) -> Option<Relaunch> {
+    quit_relaunches.then(|| RELAUNCH.lock().take()).flatten()
+}
+
+fn relaunch_command(relaunch: &Relaunch, lifeline: std::io::PipeReader) -> std::process::Command {
+    let program = relaunch.program.display().to_string();
+    let mut waiter = crate::gpu_access::waiter(lifeline, &program, &[]);
+    if let Some(dir) = &relaunch.data_dir {
+        waiter.env(crate::cli::DATA_DIR_ENV, dir);
     }
-    let Some(relaunch) = RELAUNCH.lock().take() else {
-        return false;
+    if relaunch.background {
+        waiter.env(crate::cli::BACKGROUND_ENV, "1");
+    }
+    waiter
+}
+
+pub fn relaunch_into_update(app: &AppCoordinator) {
+    let Some(relaunch) = take_relaunch(app.quit_relaunches()) else {
+        return;
     };
     let started = std::io::pipe().and_then(|(lifeline, keep)| {
-        let program = relaunch.program.display().to_string();
-        let mut waiter = crate::gpu_access::waiter(lifeline, &program, &[]);
-        if let Some(dir) = &relaunch.data_dir {
-            waiter.env(crate::cli::DATA_DIR_ENV, dir);
-        }
-        if relaunch.background {
-            waiter.env(crate::cli::BACKGROUND_ENV, "1");
-        }
-        crate::spawn::spawn(&mut waiter)?;
+        crate::spawn::spawn(&mut relaunch_command(&relaunch, lifeline))?;
         std::mem::forget(keep);
         Ok(())
     });
@@ -416,7 +425,6 @@ pub fn relaunch_into_update(app: &AppCoordinator) -> bool {
         Ok(()) => ardia_telemetry::counts::count("linux_update_relaunches"),
         Err(problem) => log::warn!("[updater] couldn't relaunch into the update: {problem}"),
     }
-    true
 }
 
 pub fn present_notice(
@@ -435,7 +443,7 @@ pub fn present_notice(
                 answer(choice);
                 ardia_ui::alert::AfterChoice::Close
             },
-            |_| {},
+            |_| NOTICE_OPEN.with(|open| open.set(false)),
         )
         .map(|_| ())
     })
@@ -447,10 +455,14 @@ fn present_with(
     open_page: impl Fn(&str) -> Result<(), String> + 'static,
     open: impl FnOnce(ardia_ui::alert::AlertSpec, Box<dyn FnMut(usize)>) -> anyhow::Result<()>,
 ) -> bool {
+    if NOTICE_OPEN.with(Cell::get) {
+        return true;
+    }
     let release_page = notice.release_page.clone();
     let answering = carried.clone();
     let answer = Box::new(move |choice: usize| {
         let _counting = answering.enter();
+        NOTICE_OPEN.with(|open| open.set(false));
         match choice {
             0 => match open_page(&release_page) {
                 Ok(()) => ardia_telemetry::counts::count("linux_update_release_page_opens"),
@@ -461,6 +473,7 @@ fn present_with(
     });
     match open(notice.alert(), answer) {
         Ok(()) => {
+            NOTICE_OPEN.with(|open| open.set(true));
             if let Some(manager) = notice.manager {
                 let _counting = carried.enter();
                 ardia_telemetry::counts::count(manager.offer_field());
@@ -533,6 +546,13 @@ impl Sparkle {
     }
 
     pub fn install(&self) -> bool {
+        if installed_awaiting_relaunch() {
+            quit_to_relaunch();
+            return true;
+        }
+        if self.backend.busy() {
+            return true;
+        }
         let channel = current_channel();
         drop_offer_from_another_channel(channel);
         if let Some(ready) = self.backend.ready(channel) {
@@ -554,6 +574,11 @@ impl Sparkle {
     }
 
     fn begin(&self, fetch_package: bool, install_after: bool) {
+        if installed_awaiting_relaunch() {
+            log::info!("[updater] an installed update waits for Ardia to relaunch");
+            note_later(SwitchEvent::Finished { failed: false });
+            return;
+        }
         let backend = self.backend.clone();
         let coordinator = attached_coordinator();
         let channel = current_channel();
@@ -610,7 +635,7 @@ mod tests {
                 |_| Ok(()),
                 |_, _| Err(anyhow::anyhow!("no display"))
             ));
-            for _ in 0..2 {
+            for choice in [0, 1] {
                 let opened = opened.clone();
                 assert!(present_with(
                     notice(Some(PackageManager::Rpm)),
@@ -625,10 +650,15 @@ mod tests {
                         Ok(())
                     },
                 ));
+                assert!(present_with(
+                    notice(Some(PackageManager::Rpm)),
+                    carried.clone(),
+                    |_| Ok(()),
+                    |_, _| panic!("a second alert opened while one was up"),
+                ));
+                (answers.last_mut().unwrap())(choice);
             }
         });
-        answers[0](0);
-        answers[1](1);
         assert_eq!(*opened.borrow(), [kind::release_page("0.2.99")]);
         let counts = ardia_telemetry::counts::take(consent.as_ref());
         let field = |name: &str| {
@@ -666,5 +696,151 @@ mod tests {
         channel_switched(UpdateChannel::Stable);
         assert_eq!(super::super::pending_update(), None);
         assert!(FOUND.with(|found| found.borrow().is_none()));
+    }
+
+    fn backend_in(lib: &std::path::Path, downloads: &std::path::Path) -> Backend {
+        Backend::new(
+            Feed::release(),
+            Some(lib.to_path_buf()),
+            updates::helper_env(|_| None),
+            downloads.to_path_buf(),
+            crate::net::stub::StubTransport::new(Box::new(|_, _, _| crate::net::Reply::default())),
+        )
+    }
+
+    fn ready_in(downloads: &std::path::Path) -> Ready {
+        let folder = downloads.join("0.2.99");
+        std::fs::create_dir_all(&folder).unwrap();
+        Ready {
+            offer: updates::Offer {
+                version: "0.2.99".to_owned(),
+                manifest: Vec::new(),
+                signature: Vec::new(),
+                package: None,
+            },
+            kind: ardia_update_core::PackageKind::Deb,
+            folder,
+        }
+    }
+
+    fn pending_downloaded() -> Option<bool> {
+        super::super::pending_update().map(|pending| pending.downloaded)
+    }
+
+    #[test]
+    fn an_install_relaunches_only_through_the_quit_it_asked_for_and_failures_keep_the_right_state()
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let lib = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let launcher = lib.path().join(updates::LAUNCHER);
+        std::fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ATTACHED.with(|attached| {
+            *attached.borrow_mut() = Some(Attached {
+                coordinator: Weak::new(),
+                data_dir: Some(data.path().to_path_buf()),
+                scratch: true,
+                background: true,
+            })
+        });
+        let downloads = data.path().join(updates::DOWNLOADS_FOLDER);
+        let backend = backend_in(lib.path(), &downloads);
+        *RELAUNCH.lock() = None;
+        set_pending(None);
+
+        finish_install(
+            &backend,
+            ready_in(&downloads),
+            current_channel(),
+            Installed::Failed("cancelled"),
+        );
+        assert_eq!(
+            pending_downloaded(),
+            None,
+            "a dismissed password prompt changes nothing"
+        );
+        assert!(!installed_awaiting_relaunch());
+
+        finish_install(
+            &backend,
+            ready_in(&downloads),
+            current_channel(),
+            Installed::Failed("checksum"),
+        );
+        assert_eq!(
+            pending_downloaded(),
+            Some(false),
+            "a thrown-away download leaves the offer to download again"
+        );
+
+        finish_install(
+            &backend,
+            ready_in(&downloads),
+            current_channel(),
+            Installed::Done,
+        );
+        assert_eq!(
+            pending_downloaded(),
+            Some(true),
+            "an installed update keeps the button lit until Ardia relaunches"
+        );
+        assert!(installed_awaiting_relaunch());
+        let sparkle = Sparkle {
+            backend: backend.clone(),
+        };
+        assert!(sparkle.install());
+        assert!(
+            !backend.busy(),
+            "Update after an install only asks to quit again"
+        );
+        sparkle.check_in_background();
+        assert!(
+            !backend.busy(),
+            "no check runs while an installed update waits"
+        );
+
+        assert!(
+            take_relaunch(false).is_none(),
+            "another quit doesn't relaunch"
+        );
+        let relaunch = take_relaunch(true).expect("the quit to relaunch takes it");
+        assert_eq!(relaunch.program, launcher);
+        assert!(take_relaunch(true).is_none());
+        let (lifeline, _keep) = std::io::pipe().unwrap();
+        let command = relaunch_command(&relaunch, lifeline);
+        let envs: Vec<(String, Option<String>)> = command
+            .get_envs()
+            .map(|(name, value)| {
+                (
+                    name.to_string_lossy().into_owned(),
+                    value.map(|value| value.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert!(envs.contains(&(
+            crate::cli::DATA_DIR_ENV.to_owned(),
+            Some(data.path().display().to_string())
+        )));
+        assert!(envs.contains(&(crate::cli::BACKGROUND_ENV.to_owned(), Some("1".to_owned()))));
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.contains(&launcher.display().to_string()), "{args:?}");
+
+        finish_install(
+            &backend,
+            ready_in(&downloads),
+            current_channel(),
+            Installed::Failed("notNewer"),
+        );
+        assert!(
+            installed_awaiting_relaunch(),
+            "an update already on disk relaunches instead of failing"
+        );
+        *RELAUNCH.lock() = None;
+        ATTACHED.with(|attached| *attached.borrow_mut() = None);
+        set_pending(None);
     }
 }

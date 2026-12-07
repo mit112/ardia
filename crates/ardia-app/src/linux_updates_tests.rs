@@ -420,8 +420,14 @@ fn the_helper_s_last_line_decides_the_install_like_the_engine_reads_it() {
     );
     assert_eq!(
         install_outcome("0.2.50", &ran("", 126), true),
+        Installed::Failed("cancelled"),
+        "pkexec exits 126 when the password prompt is dismissed"
+    );
+    assert_eq!(
+        install_outcome("0.2.50", &ran("", 127), true),
         Installed::Failed("polkit")
     );
+    assert!(!discards_download(&Installed::Failed("cancelled")));
     assert_eq!(
         install_outcome("0.2.50", &ran("", 126), false),
         Installed::Failed("install")
@@ -572,4 +578,27 @@ fn a_relaunch_starts_the_appimage_or_the_launcher_beside_the_helper() {
         relaunch_program(Some(lib.path()), PackageKind::Deb, &env),
         Some(launcher_path)
     );
+}
+
+#[test]
+fn an_install_holds_the_backend_so_no_check_or_second_install_runs_beside_it() {
+    let lib = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    helper_script(lib.path(), "sleep 5");
+    let backend = Backend::new(
+        feed(),
+        Some(lib.path().to_path_buf()),
+        helper_env(|name| (name == "APPIMAGE").then(|| "/apps/Ardia.AppImage".to_owned())),
+        root.path().to_path_buf(),
+        serving(Vec::new()),
+    );
+    assert!(backend.install_ready(appimage_ready(root.path()), |_| {}));
+    assert!(backend.busy());
+    assert!(!backend.install_ready(appimage_ready(root.path()), |_| {}));
+    assert!(!backend.begin(
+        UpdateChannel::Stable,
+        "0.2.49".to_owned(),
+        true,
+        |_, _| panic!("a check ran during an install")
+    ));
 }

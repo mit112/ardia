@@ -208,6 +208,8 @@ pub fn stop() -> bool {
             install,
             crate::windows_updates::session_ending,
         );
+        #[cfg(target_os = "linux")]
+        crate::updater::relaunch_into_update(&coordinator);
         crate::updater::flush_settings(
             crate::windows_updates::PREFS_FLUSH_AT_QUIT
                 .min(deadline.saturating_duration_since(std::time::Instant::now())),
