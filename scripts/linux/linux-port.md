@@ -1209,7 +1209,7 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
   - **Check.** It reads the latest release's `appcast.xml` (the Mac's Sparkle feed, which lists every release on both
     channels: `releases/latest/download/appcast.xml`, at most 8 MiB, redirects only over HTTPS to github.com and its
     release asset hosts) for its version strings, keeps those newer than this build on the channel (Stable takes only
-    stable versions, Nightly both), and for the newest, then up to two older ones, fetches
+    stable versions, Nightly both), and for the newest, then older ones up to ten versions in all, fetches
     `Ardia-<V>-linux-update.txt` and its `.sig` from the `v<V>` release. The first one there is the offer, once
     `ardia-update-core` verifies it against the pinned `LINUX_UPDATE_PUBLIC_KEY` and it names the same version; a
     version without them (no Linux build) is skipped, a bad signature fails the check. It reads no GitHub API, so the

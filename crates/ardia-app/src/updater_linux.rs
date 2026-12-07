@@ -642,6 +642,8 @@ mod tests {
     use super::*;
     use crate::linux_update_kind::{InstallKind, PackageManager, RpmRepositories};
 
+    static RELAUNCH_TESTS: Mutex<()> = Mutex::new(());
+
     fn notice(manager: Option<PackageManager>) -> UpdateNotice {
         UpdateNotice {
             title: "Ardia 0.2.99 is available".to_owned(),
@@ -705,6 +707,7 @@ mod tests {
 
     #[test]
     fn an_offer_from_the_channel_left_is_dropped_on_a_switch() {
+        let _serial = RELAUNCH_TESTS.lock();
         set_pending(None);
         keep_offer(
             UpdateChannel::Nightly,
@@ -812,6 +815,7 @@ mod tests {
     #[test]
     fn an_install_relaunches_only_through_the_quit_it_asked_for_and_failures_keep_the_right_state()
     {
+        let _serial = RELAUNCH_TESTS.lock();
         use std::os::unix::fs::PermissionsExt;
         let lib = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
