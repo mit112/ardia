@@ -63,11 +63,14 @@ pub fn attach(coordinator: &Arc<AppCoordinator>) {
             coordinator: coordinator.weak(),
             data_dir,
             scratch: config.scratch,
-            named_data_dir: config.scratch
-                || std::env::var_os(crate::cli::DATA_DIR_ENV).is_some_and(|dir| !dir.is_empty()),
+            named_data_dir: names_data_dir(config),
             background: config.background,
         })
     });
+}
+
+fn names_data_dir(config: &crate::coordinator::CoordinatorConfig) -> bool {
+    config.scratch || config.data_dir_from_env
 }
 
 fn with_attached<T>(read: impl FnOnce(&Attached) -> T) -> Option<T> {
@@ -732,6 +735,27 @@ mod tests {
             kind: ardia_update_core::PackageKind::Deb,
             folder,
         }
+    }
+
+    #[test]
+    fn the_relaunch_names_the_data_folder_only_when_the_launch_did() {
+        let launched = |scratch, data_dir_from_env| crate::coordinator::CoordinatorConfig {
+            scratch,
+            data_dir_from_env,
+            ..crate::coordinator::CoordinatorConfig::default()
+        };
+        assert!(
+            !names_data_dir(&launched(false, false)),
+            "the default folder, or --data-dir over ARDIA_DATA_DIR naming it"
+        );
+        assert!(
+            names_data_dir(&launched(false, true)),
+            "ARDIA_DATA_DIR naming the default folder"
+        );
+        assert!(
+            names_data_dir(&launched(true, false)),
+            "a scratch folder from --data-dir"
+        );
     }
 
     fn pending_downloaded() -> Option<bool> {

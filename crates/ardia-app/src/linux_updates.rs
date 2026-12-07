@@ -44,7 +44,7 @@ pub const HELPER_REASONS: [&str; 10] = [
     "busy",
     "timeout",
 ];
-const DISCARDING_REASONS: [&str; 5] = ["signature", "checksum", "manifest", "notNewer", "missing"];
+const DISCARDING_REASONS: [&str; 4] = ["signature", "checksum", "manifest", "notNewer"];
 const HELPER_POLL: Duration = Duration::from_millis(50);
 const MAX_HELPER_OUTPUT: u64 = 4096;
 const MAX_REPOSITORY_FILE_BYTES: u64 = 64 * 1024;

@@ -428,6 +428,10 @@ fn the_helper_s_last_line_decides_the_install_like_the_engine_reads_it() {
         Installed::Failed("polkit")
     );
     assert!(!discards_download(&Installed::Failed("cancelled")));
+    assert!(
+        !discards_download(&Installed::Failed("missing")),
+        "a download root can't read is kept, as the engine keeps it"
+    );
     assert_eq!(
         install_outcome("0.2.50", &ran("", 126), false),
         Installed::Failed("install")

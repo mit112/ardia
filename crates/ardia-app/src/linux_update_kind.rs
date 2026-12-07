@@ -211,6 +211,7 @@ pub fn install_failed(version: &str, shown_version: &str, reason: &str) -> Updat
         "polkit" => "Installing it needs administrator permission, and Ardia couldn't get it.",
         "busy" => "Another update was installing at the same time.",
         "timeout" => "Installing it took too long.",
+        "missing" => "The installer couldn't read the downloaded update.",
         "signature" | "checksum" | "manifest" => {
             "The download didn't match the signed release, so it was thrown away."
         }
@@ -437,6 +438,11 @@ mod tests {
             install_failed("0.2.99", "0.2.99", "checksum")
                 .message
                 .contains("thrown away")
+        );
+        assert!(
+            install_failed("0.2.99", "0.2.99", "missing")
+                .message
+                .contains("couldn't read the downloaded update")
         );
         assert!(
             install_failed("0.2.99", "0.2.99", "install")
