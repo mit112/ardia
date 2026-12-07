@@ -45,7 +45,6 @@ pub const HELPER_REASONS: [&str; 10] = [
     "timeout",
 ];
 const DISCARDING_REASONS: [&str; 4] = ["signature", "checksum", "manifest", "notNewer"];
-const HELPER_POLL: Duration = Duration::from_millis(50);
 const MAX_HELPER_OUTPUT: u64 = 4096;
 const MAX_REPOSITORY_FILE_BYTES: u64 = 64 * 1024;
 const PARTIAL_SUFFIX: &str = ".partial";
@@ -407,14 +406,18 @@ pub fn run_helper(command: &mut Command, deadline: Duration) -> HelperRun {
             kept
         })
     });
-    let give_up_at = Instant::now() + deadline;
-    let exit = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) if Instant::now() < give_up_at => std::thread::sleep(HELPER_POLL),
-            _ => break None,
-        }
-    };
+    let pid = child.id() as libc::pid_t;
+    let (exited_tx, exited) = std::sync::mpsc::channel();
+    let carried = crate::counted::carried();
+    std::thread::spawn(move || {
+        let _counting = carried.enter();
+        wait_without_reaping(pid);
+        exited_tx.send(()).ok();
+    });
+    let exit = exited
+        .recv_timeout(deadline)
+        .ok()
+        .and_then(|()| child.wait().ok());
     let (exit, timed_out) = match exit {
         Some(status) => (Some(status), false),
         None if child.kill().is_ok() => {
@@ -437,6 +440,24 @@ pub fn run_helper(command: &mut Command, deadline: Duration) -> HelperRun {
             .find(|line| !line.is_empty())
             .unwrap_or("")
             .to_owned(),
+    }
+}
+
+fn wait_without_reaping(pid: libc::pid_t) {
+    loop {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let waited = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        if waited == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+        {
+            return;
+        }
     }
 }
 
