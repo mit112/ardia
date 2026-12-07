@@ -1212,7 +1212,7 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
     stable versions, Nightly both), and for the newest, then older ones up to ten versions in all, fetches
     `Ardia-<V>-linux-update.txt` and its `.sig` from the `v<V>` release. The first one there is the offer, once
     `ardia-update-core` verifies it against the pinned `LINUX_UPDATE_PUBLIC_KEY` and it names the same version; a
-    version without them (no Linux build) is skipped, a bad signature fails the check. It reads no GitHub API, so the
+    version without them (no Linux build) is skipped, a bad signature fails the check, and so does an appcast that doesn't end in `</rss>` or more than ten newer versions without Linux files. It reads no GitHub API, so the
     release list's engine builds can't push a stable release off its first page and no API rate limit applies.
   - **Install kind.** It runs `<lib dir>/ardia-update kind` itself, the way the engine's `installKind` does (clean
     environment with `PATH`, `LC_ALL`, an absolute `APPIMAGE`/`APPDIR` and `FLATPAK_ID`, 10 s, cached unless it

@@ -235,6 +235,25 @@ fn a_version_without_a_linux_build_falls_back_to_the_next_newest() {
 }
 
 #[test]
+fn more_unsigned_versions_than_the_scan_tries_fail_the_check_instead_of_reading_as_up_to_date() {
+    let versions: Vec<String> = (0..=VERSIONS_TRIED).map(|n| format!("0.3.{n}")).collect();
+    let items: Vec<(&str, bool)> = versions.iter().map(|v| (v.as_str(), false)).collect();
+    let transport = with_appcast(&items, Vec::new());
+    assert_eq!(
+        check(&*transport, &feed(), "0.2.49", UpdateChannel::Stable, None),
+        Err(Failure::Refused(UpdateError::Manifest))
+    );
+    let fewer: Vec<(&str, bool)> = items[..VERSIONS_TRIED].to_vec();
+    let transport = with_appcast(&fewer, Vec::new());
+    assert_eq!(
+        check(&*transport, &feed(), "0.2.49", UpdateChannel::Stable, None),
+        Ok(Checked::UpToDate {
+            newer_than_latest: false
+        })
+    );
+}
+
+#[test]
 fn nothing_newer_is_up_to_date_and_a_newer_build_says_so() {
     let transport = with_appcast(
         &[("0.2.51-nightly.4", true), ("0.2.50", false)],
@@ -286,17 +305,26 @@ fn a_manifest_that_fails_its_signature_or_names_another_version_is_refused() {
         check(&*unreadable, &feed(), "0.2.49", UpdateChannel::Stable, None),
         Err(Failure::Refused(UpdateError::Manifest))
     );
-    let truncated = serving(vec![(
+    for cut in [
+        &b"<rss><channel><item><sparkle:shortVersionString>0.2.50"[..],
+        b"<rss><channel><!-- </channel></rss> --><item><sparkle:shortVersionString>0.2.50",
+    ] {
+        let truncated = serving(vec![(feed().appcast_url().to_owned(), reply(200, cut))]);
+        assert_eq!(
+            check(&*truncated, &feed(), "0.2.49", UpdateChannel::Stable, None),
+            Err(Failure::Refused(UpdateError::Manifest)),
+            "a cut-off appcast fails the check instead of reading as up to date"
+        );
+    }
+    let empty = serving(vec![(
         feed().appcast_url().to_owned(),
-        reply(
-            200,
-            b"<rss><channel><item><sparkle:shortVersionString>0.2.50",
-        ),
+        reply(200, b"<rss><channel></channel></rss>\n"),
     )]);
     assert_eq!(
-        check(&*truncated, &feed(), "0.2.49", UpdateChannel::Stable, None),
-        Err(Failure::Refused(UpdateError::Manifest)),
-        "a cut-off appcast fails the check instead of reading as up to date"
+        check(&*empty, &feed(), "0.2.49", UpdateChannel::Stable, None),
+        Ok(Checked::UpToDate {
+            newer_than_latest: false
+        })
     );
     let missing = serving(Vec::new());
     assert_eq!(

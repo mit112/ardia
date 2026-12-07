@@ -198,17 +198,20 @@ pub fn check(
     }
     let xml = std::str::from_utf8(&body)
         .ok()
-        .filter(|xml| crate::update_cadence::looks_like_feed(xml) && xml.contains("</channel>"))
+        .filter(|xml| {
+            crate::update_cadence::looks_like_feed(xml) && xml.trim_end().ends_with("</rss>")
+        })
         .ok_or(Failure::Refused(UpdateError::Manifest))?;
     let listed = listed_versions(xml, channel);
     let newer_than_latest = listed
         .first()
         .is_some_and(|(latest, _)| *latest < installed);
-    for (_, version) in listed
+    let newer: Vec<&String> = listed
         .iter()
         .filter(|(version, _)| *version > installed)
-        .take(VERSIONS_TRIED)
-    {
+        .map(|(_, version)| version)
+        .collect();
+    for version in newer.iter().take(VERSIONS_TRIED) {
         let Some(manifest) = fetch_asset(
             transport,
             feed,
@@ -231,16 +234,19 @@ pub fn check(
         };
         let verified = verify_linux_manifest::<RustCrypto>(&feed.key, &manifest, &signature)
             .map_err(Failure::Refused)?;
-        if verified.version != version {
+        if verified.version != version.as_str() {
             return Err(Failure::Refused(UpdateError::Manifest));
         }
         let package = wanted.and_then(|kind| verified.package(kind));
         return Ok(Checked::Offer(Offer {
-            version: version.clone(),
+            version: (*version).clone(),
             manifest,
             signature,
             package,
         }));
+    }
+    if newer.len() > VERSIONS_TRIED {
+        return Err(Failure::Refused(UpdateError::Manifest));
     }
     Ok(Checked::UpToDate { newer_than_latest })
 }
