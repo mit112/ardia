@@ -602,3 +602,28 @@ fn an_install_holds_the_backend_so_no_check_or_second_install_runs_beside_it() {
         |_, _| panic!("a check ran during an install")
     ));
 }
+
+#[test]
+fn a_failed_newer_download_keeps_the_update_already_downloaded() {
+    let root = tempfile::tempdir().unwrap();
+    let older: &[u8] = b"the 0.2.50 deb";
+    let older_offer = found_offer("0.2.50", older);
+    let first = serving(release("0.2.50", &[(PackageKind::Deb, older)]));
+    let ready = download(&*first, &feed(), &older_offer, root.path()).expect("downloaded");
+    let newer_offer = found_offer("0.2.51", b"the 0.2.51 deb");
+    let broken = serving(release("0.2.51", &[(PackageKind::Deb, b"a different deb")]));
+    assert_eq!(
+        download(&*broken, &feed(), &newer_offer, root.path()),
+        Err(Failure::Checksum)
+    );
+    assert!(
+        ready.folder.join("Ardia-0.2.50-linux-x64.deb").is_file(),
+        "a failed newer download leaves the ready one installable"
+    );
+    let newer = serving(release("0.2.51", &[(PackageKind::Deb, b"the 0.2.51 deb")]));
+    download(&*newer, &feed(), &newer_offer, root.path()).expect("downloaded");
+    assert!(
+        !ready.folder.exists(),
+        "the older one goes once the newer is ready"
+    );
+}

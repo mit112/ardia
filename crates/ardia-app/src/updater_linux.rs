@@ -25,6 +25,7 @@ struct Attached {
     coordinator: Weak<AppCoordinator>,
     data_dir: Option<PathBuf>,
     scratch: bool,
+    named_data_dir: bool,
     background: bool,
 }
 
@@ -62,6 +63,8 @@ pub fn attach(coordinator: &Arc<AppCoordinator>) {
             coordinator: coordinator.weak(),
             data_dir,
             scratch: config.scratch,
+            named_data_dir: config.scratch
+                || std::env::var_os(crate::cli::DATA_DIR_ENV).is_some_and(|dir| !dir.is_empty()),
             background: config.background,
         })
     });
@@ -288,14 +291,22 @@ fn deliver(
             note_later(SwitchEvent::Finished { failed: false });
         }
         Session::Found(offer) => {
-            keep_offer(channel, install.clone(), offer.clone(), false);
+            let downloaded = backend
+                .ready(channel)
+                .is_some_and(|ready| ready.offer.version == offer.version);
+            keep_offer(channel, install.clone(), offer.clone(), downloaded);
             note_later(SwitchEvent::Finished { failed: false });
             if install_after {
                 show_offer(&install, &offer);
             }
         }
         Session::Ready(ready) => {
-            ardia_telemetry::counts::count("linux_update_downloads");
+            let already = super::pending_update().is_some_and(|pending| {
+                pending.downloaded && pending.version == display_version(&ready.offer.version)
+            });
+            if !already {
+                ardia_telemetry::counts::count("linux_update_downloads");
+            }
             keep_offer(channel, install, ready.offer.clone(), true);
             note_later(SwitchEvent::Finished { failed: false });
             if install_after {
@@ -334,7 +345,7 @@ fn relaunch_for(backend: &Backend, kind: ardia_update_core::PackageKind) -> Opti
     with_attached(|attached| Relaunch {
         program,
         data_dir: attached
-            .scratch
+            .named_data_dir
             .then(|| attached.data_dir.clone())
             .flatten(),
         background: attached.background,
@@ -740,7 +751,8 @@ mod tests {
             *attached.borrow_mut() = Some(Attached {
                 coordinator: Weak::new(),
                 data_dir: Some(data.path().to_path_buf()),
-                scratch: true,
+                scratch: false,
+                named_data_dir: true,
                 background: true,
             })
         });

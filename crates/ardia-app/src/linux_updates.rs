@@ -44,7 +44,7 @@ pub const HELPER_REASONS: [&str; 10] = [
     "busy",
     "timeout",
 ];
-const DISCARDING_REASONS: [&str; 4] = ["signature", "checksum", "manifest", "notNewer"];
+const DISCARDING_REASONS: [&str; 5] = ["signature", "checksum", "manifest", "notNewer", "missing"];
 const HELPER_POLL: Duration = Duration::from_millis(50);
 const MAX_HELPER_OUTPUT: u64 = 4096;
 const MAX_REPOSITORY_FILE_BYTES: u64 = 64 * 1024;
@@ -339,7 +339,6 @@ pub fn download(
 ) -> Result<Ready, Failure> {
     let io = |error: std::io::Error| Failure::Download(error.to_string());
     let package = offer.package.ok_or(Failure::Refused(UpdateError::Kind))?;
-    prune(root, &offer.version);
     let folder = version_folder(root, &offer.version).map_err(io)?;
     write_whole(&folder, &manifest_name(&offer.version), &offer.manifest).map_err(io)?;
     write_whole(&folder, &signature_name(&offer.version), &offer.signature).map_err(io)?;
@@ -371,6 +370,7 @@ pub fn download(
             return Err(failure);
         }
     }
+    prune(root, &offer.version);
     Ok(Ready {
         offer: offer.clone(),
         kind: package.kind,

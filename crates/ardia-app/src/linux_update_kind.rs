@@ -208,9 +208,7 @@ pub fn offer(
 
 pub fn install_failed(version: &str, shown_version: &str, reason: &str) -> UpdateNotice {
     let why = match reason {
-        "polkit" => {
-            "Installing it needs an administrator password, and no password prompt could open."
-        }
+        "polkit" => "Installing it needs administrator permission, and Ardia couldn't get it.",
         "busy" => "Another update was installing at the same time.",
         "timeout" => "Installing it took too long.",
         "signature" | "checksum" | "manifest" => {
@@ -433,7 +431,7 @@ mod tests {
     fn a_failed_install_says_why_and_offers_its_release_page() {
         let polkit = install_failed("0.2.99", "0.2.99", "polkit");
         assert_eq!(polkit.title, "Ardia 0.2.99 didn't install");
-        assert!(polkit.message.contains("administrator password"));
+        assert!(polkit.message.contains("administrator permission"));
         assert_eq!(polkit.release_page, format!("{RELEASES_PAGE}/tag/v0.2.99"));
         assert!(
             install_failed("0.2.99", "0.2.99", "checksum")
