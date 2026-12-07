@@ -1238,7 +1238,7 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
     126) changes nothing. Any other failure opens an alert that says why (Ardia couldn't get administrator permission, another
     update was installing, it timed out, the download didn't match or couldn't be read) with Open Release Page and
     Later; a `signature`, `checksum`, `manifest` or `notNewer` result deletes the download, any other keeps it for
-    another try, as the engine's rule does. Older version folders are pruned only once a newer download is in place, so a
+    another try, as the engine's rule does. Other version folders are pruned only once a newer download is in place, so a
     failed newer download leaves the ready one installable. Nothing installs on
     quit: the password prompt needs the click.
   - **Package-manager installs.** A newer release lights the Update button; clicking it opens the alert with that
