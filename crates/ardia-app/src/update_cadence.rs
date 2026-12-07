@@ -292,6 +292,13 @@ pub fn feed_latest(xml: &str, allowed: &[&str], os: &str) -> Option<String> {
     latest_eligible(xml, allowed, os, None)
 }
 
+pub fn feed_complete(xml: &str) -> bool {
+    looks_like_feed(xml)
+        && without_sections(&without_sections(xml, "<!--", "-->"), "<![CDATA[", "]]>")
+            .trim_end()
+            .ends_with("</rss>")
+}
+
 pub fn feed_versions(xml: &str, allowed: &[&str]) -> Vec<String> {
     if !looks_like_feed(xml) {
         return Vec::new();

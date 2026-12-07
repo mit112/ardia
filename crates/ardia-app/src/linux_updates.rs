@@ -198,9 +198,7 @@ pub fn check(
     }
     let xml = std::str::from_utf8(&body)
         .ok()
-        .filter(|xml| {
-            crate::update_cadence::looks_like_feed(xml) && xml.trim_end().ends_with("</rss>")
-        })
+        .filter(|xml| crate::update_cadence::feed_complete(xml))
         .ok_or(Failure::Refused(UpdateError::Manifest))?;
     let listed = listed_versions(xml, channel);
     let newer_than_latest = listed

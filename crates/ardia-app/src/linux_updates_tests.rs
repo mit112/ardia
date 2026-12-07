@@ -308,6 +308,7 @@ fn a_manifest_that_fails_its_signature_or_names_another_version_is_refused() {
     for cut in [
         &b"<rss><channel><item><sparkle:shortVersionString>0.2.50"[..],
         b"<rss><channel><!-- </channel></rss> --><item><sparkle:shortVersionString>0.2.50",
+        b"<rss><channel><item><sparkle:shortVersionString>0.2.50<!-- </channel></rss>",
     ] {
         let truncated = serving(vec![(feed().appcast_url().to_owned(), reply(200, cut))]);
         assert_eq!(
