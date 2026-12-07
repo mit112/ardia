@@ -610,15 +610,16 @@ fn an_install_holds_the_backend_so_no_check_or_second_install_runs_beside_it() {
     );
     assert!(backend.install_ready(appimage_ready(root.path()), |_| {}));
     assert!(backend.busy());
+    let quick_lib = tempfile::tempdir().unwrap();
     let quick = Backend::new(
         feed(),
-        Some(lib.path().to_path_buf()),
+        Some(quick_lib.path().to_path_buf()),
         Vec::new(),
         root.path().to_path_buf(),
         serving(Vec::new()),
     );
     let (done_tx, done) = std::sync::mpsc::channel();
-    helper_script(lib.path(), "echo 'failed busy'");
+    helper_script(quick_lib.path(), "echo 'failed busy'");
     assert!(
         quick.install_ready(appimage_ready(root.path()), move |installed| {
             done_tx.send(installed).ok();
@@ -631,7 +632,6 @@ fn an_install_holds_the_backend_so_no_check_or_second_install_runs_beside_it() {
     );
     quick.install_handled();
     assert!(!quick.busy());
-    helper_script(lib.path(), "sleep 5");
     assert!(!backend.install_ready(appimage_ready(root.path()), |_| {}));
     assert!(!backend.begin(
         UpdateChannel::Stable,

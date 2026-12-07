@@ -190,12 +190,15 @@ fn later_on(
     coordinator: &Weak<AppCoordinator>,
     after: Duration,
     job: impl FnOnce() + Send + 'static,
-) {
+) -> bool {
     match coordinator.upgrade() {
         Some(coordinator) => {
-            coordinator.later_under("updater", crate::counted::token(), after, move |_| job());
+            coordinator.later_under("updater", crate::counted::token(), after, move |_| job())
         }
-        None => log::debug!("[updater] no app to run an update step on"),
+        None => {
+            log::debug!("[updater] no app to run an update step on");
+            false
+        }
     }
 }
 
@@ -346,9 +349,13 @@ fn install_ready(backend: &Backend, ready: Ready, channel: UpdateChannel) {
     let after = backend.clone();
     let shown = ready.clone();
     backend.install_ready(ready, move |installed| {
-        later_on(&coordinator, Duration::ZERO, move || {
+        let released = after.clone();
+        let posted = later_on(&coordinator, Duration::ZERO, move || {
             finish_install(&after, shown, channel, installed)
         });
+        if !posted {
+            released.install_handled();
+        }
     });
 }
 

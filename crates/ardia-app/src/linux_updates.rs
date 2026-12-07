@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ardia_crypto::RustCrypto;
 use ardia_ui::host::UpdateChannel;
@@ -28,7 +28,7 @@ pub const PREFS_FILE: &str = "update-settings.json";
 pub const LAUNCHER: &str = "ardia-launch";
 pub const LOCAL_FEED_PREFIX: &str = "http://127.0.0.1:";
 pub const VERSIONS_TRIED: usize = 10;
-pub const DNF_COMMANDS: [&str; 3] = ["/usr/bin/dnf", "/usr/bin/dnf5", "/usr/bin/yum"];
+pub const DNF_COMMANDS: [&str; 1] = ["/usr/bin/dnf"];
 pub const ZYPPER_COMMANDS: [&str; 1] = ["/usr/bin/zypper"];
 pub const KIND_DEADLINE: Duration = Duration::from_secs(10);
 pub const INSTALL_DEADLINE: Duration = Duration::from_secs(10 * 60);
