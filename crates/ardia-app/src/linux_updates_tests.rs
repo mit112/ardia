@@ -286,6 +286,18 @@ fn a_manifest_that_fails_its_signature_or_names_another_version_is_refused() {
         check(&*unreadable, &feed(), "0.2.49", UpdateChannel::Stable, None),
         Err(Failure::Refused(UpdateError::Manifest))
     );
+    let truncated = serving(vec![(
+        feed().appcast_url().to_owned(),
+        reply(
+            200,
+            b"<rss><channel><item><sparkle:shortVersionString>0.2.50",
+        ),
+    )]);
+    assert_eq!(
+        check(&*truncated, &feed(), "0.2.49", UpdateChannel::Stable, None),
+        Err(Failure::Refused(UpdateError::Manifest)),
+        "a cut-off appcast fails the check instead of reading as up to date"
+    );
     let missing = serving(Vec::new());
     assert_eq!(
         check(&*missing, &feed(), "0.2.49", UpdateChannel::Stable, None),
@@ -598,6 +610,28 @@ fn an_install_holds_the_backend_so_no_check_or_second_install_runs_beside_it() {
     );
     assert!(backend.install_ready(appimage_ready(root.path()), |_| {}));
     assert!(backend.busy());
+    let quick = Backend::new(
+        feed(),
+        Some(lib.path().to_path_buf()),
+        Vec::new(),
+        root.path().to_path_buf(),
+        serving(Vec::new()),
+    );
+    let (done_tx, done) = std::sync::mpsc::channel();
+    helper_script(lib.path(), "echo 'failed busy'");
+    assert!(
+        quick.install_ready(appimage_ready(root.path()), move |installed| {
+            done_tx.send(installed).ok();
+        })
+    );
+    assert_eq!(done.recv().unwrap(), Installed::Failed("busy"));
+    assert!(
+        quick.busy(),
+        "the backend stays busy until the app has handled the result"
+    );
+    quick.install_handled();
+    assert!(!quick.busy());
+    helper_script(lib.path(), "sleep 5");
     assert!(!backend.install_ready(appimage_ready(root.path()), |_| {}));
     assert!(!backend.begin(
         UpdateChannel::Stable,

@@ -1247,7 +1247,7 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
       helper is named);
     - `.rpm`: for a stable release, `sudo dnf upgrade ardia` when `/etc/yum.repos.d/ardia.repo` has the repository
       enabled and `sudo zypper update ardia` when `/etc/zypp/repos.d/ardia.repo` does (the `.rpm` installs both; enabled
-      means an `[ardia]` section whose `enabled` isn't `0`, `false`, `no` or `off`), each named only for its own file;
+      means an `[ardia]` section whose `enabled` isn't `0`, `false`, `no` or `off`), each named only for its own file and only where that command is installed (`dnf`, `dnf5` or `yum`; `zypper`);
       the release page for a nightly, which the repository doesn't carry, or when neither file has it enabled;
     - the Flatpak bundle: install the new `.flatpak` (the bundle has no remote, so no `flatpak update`);
     - any other managed install, a Flathub build included until it writes its own marker: its package manager or the

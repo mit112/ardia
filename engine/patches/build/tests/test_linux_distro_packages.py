@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -438,7 +439,7 @@ class PackageManagerMarkerTests(unittest.TestCase):
         [command] = [line for line in ardia['build-commands'] if formats.PACKAGE_MANAGER_MARKER in line]
         with tempfile.TemporaryDirectory() as scratch:
             app = pathlib.Path(scratch) / 'app'
-            local = command.replace('/app/', f'{app}/')
+            local = command.replace('/app/', shlex.quote(str(app)) + '/')
             (app / 'lib/ardia').mkdir(parents=True)
             self.assertNotEqual(subprocess.run(['sh', '-ec', local]).returncode, 0)
             self.assertFalse((app / 'lib/ardia/package-manager').exists())

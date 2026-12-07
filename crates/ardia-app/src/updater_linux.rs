@@ -221,6 +221,9 @@ fn drop_offer() {
 }
 
 fn drop_offer_from_another_channel(current: UpdateChannel) {
+    if installed_awaiting_relaunch() {
+        return;
+    }
     let other = FOUND.with(|found| {
         found
             .borrow()
@@ -366,6 +369,7 @@ fn quit_to_relaunch() {
 }
 
 fn finish_install(backend: &Backend, ready: Ready, channel: UpdateChannel, installed: Installed) {
+    backend.install_handled();
     let version = ready.offer.version.clone();
     match installed {
         Installed::Done | Installed::Failed("notNewer") => {
@@ -392,7 +396,7 @@ fn finish_install(backend: &Backend, ready: Ready, channel: UpdateChannel, insta
                 "linux_update_install_failures"
             });
             log::warn!("[updater] Ardia {version} didn't install: {reason}");
-            if updates::discards_download(&installed) {
+            if updates::discards_download(&installed) || reason == "missing" {
                 backend.forget_ready();
                 if channel == current_channel() {
                     set_pending(Some(PendingUpdate {
@@ -814,6 +818,22 @@ mod tests {
             &backend,
             ready_in(&downloads),
             current_channel(),
+            Installed::Failed("missing"),
+        );
+        assert_eq!(
+            pending_downloaded(),
+            Some(false),
+            "a download the helper couldn't read is checked again"
+        );
+        assert!(
+            downloads.join("0.2.99").exists(),
+            "its files are kept for that check"
+        );
+
+        finish_install(
+            &backend,
+            ready_in(&downloads),
+            current_channel(),
             Installed::Done,
         );
         assert_eq!(
@@ -822,6 +842,13 @@ mod tests {
             "an installed update keeps the button lit until Ardia relaunches"
         );
         assert!(installed_awaiting_relaunch());
+        channel_switched(UpdateChannel::Nightly);
+        channel_switched(UpdateChannel::Stable);
+        assert_eq!(
+            pending_downloaded(),
+            Some(true),
+            "a channel switch doesn't hide an update that's already installed"
+        );
         let sparkle = Sparkle {
             backend: backend.clone(),
         };

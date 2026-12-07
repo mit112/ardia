@@ -415,7 +415,7 @@ pub const AUTO_UPDATE_TITLE: &str = if cfg!(target_os = "linux") {
     "Install updates automatically"
 };
 const AUTO_UPDATE_EXPLAINS: &str = if cfg!(target_os = "linux") {
-    "Downloads updates in the background so Update installs them in one step."
+    "Downloads updates in the background where Ardia can install them itself."
 } else {
     "Installs updates on the next restart."
 };

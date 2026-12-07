@@ -27,7 +27,9 @@ pub const DOWNLOADS_FOLDER: &str = "Updates";
 pub const PREFS_FILE: &str = "update-settings.json";
 pub const LAUNCHER: &str = "ardia-launch";
 pub const LOCAL_FEED_PREFIX: &str = "http://127.0.0.1:";
-pub const VERSIONS_TRIED: usize = 3;
+pub const VERSIONS_TRIED: usize = 10;
+pub const DNF_COMMANDS: [&str; 3] = ["/usr/bin/dnf", "/usr/bin/dnf5", "/usr/bin/yum"];
+pub const ZYPPER_COMMANDS: [&str; 1] = ["/usr/bin/zypper"];
 pub const KIND_DEADLINE: Duration = Duration::from_secs(10);
 pub const INSTALL_DEADLINE: Duration = Duration::from_secs(10 * 60);
 pub const PKEXEC_PATHS: [&str; 2] = ["/usr/bin/pkexec", "/bin/pkexec"];
@@ -196,7 +198,7 @@ pub fn check(
     }
     let xml = std::str::from_utf8(&body)
         .ok()
-        .filter(|xml| crate::update_cadence::looks_like_feed(xml))
+        .filter(|xml| crate::update_cadence::looks_like_feed(xml) && xml.contains("</channel>"))
         .ok_or(Failure::Refused(UpdateError::Manifest))?;
     let listed = listed_versions(xml, channel);
     let newer_than_latest = listed
@@ -505,6 +507,10 @@ fn read_capped(path: &Path, limit: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+fn any_executable(paths: &[&str]) -> bool {
+    paths.iter().any(|path| executable(Path::new(path)))
+}
+
 fn repository_enabled_in(path: &str) -> bool {
     read_capped(Path::new(path), MAX_REPOSITORY_FILE_BYTES)
         .and_then(|bytes| String::from_utf8(bytes).ok())
@@ -524,8 +530,9 @@ pub fn read_install(lib_dir: Option<&Path>, env: &[(&'static str, String)]) -> I
     };
     let repositories = if manager == PackageManager::Rpm {
         RpmRepositories {
-            dnf: repository_enabled_in(kind::DNF_REPOSITORY_FILE),
-            zypper: repository_enabled_in(kind::ZYPPER_REPOSITORY_FILE),
+            dnf: any_executable(&DNF_COMMANDS) && repository_enabled_in(kind::DNF_REPOSITORY_FILE),
+            zypper: any_executable(&ZYPPER_COMMANDS)
+                && repository_enabled_in(kind::ZYPPER_REPOSITORY_FILE),
         }
     } else {
         RpmRepositories::NONE
@@ -796,15 +803,10 @@ impl Backend {
             shared.running = true;
         }
         let env = self.env.clone();
-        let shared = self.shared.clone();
         let started = crate::counted::thread_under(
             "linux-update-install",
             crate::counted::token(),
-            move || {
-                let installed = install(&helper, &ready, &env);
-                shared.lock().running = false;
-                finish(installed);
-            },
+            move || finish(install(&helper, &ready, &env)),
         );
         if let Err(problem) = started {
             log::warn!("[updater] couldn't start the Linux update install: {problem}");
@@ -812,6 +814,10 @@ impl Backend {
             return false;
         }
         true
+    }
+
+    pub fn install_handled(&self) {
+        self.shared.lock().running = false;
     }
 
     pub fn relaunch_program(&self, kind: PackageKind) -> Option<PathBuf> {
