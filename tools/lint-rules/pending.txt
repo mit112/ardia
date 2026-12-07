@@ -65,6 +65,7 @@ process-wide-mutable-static crates/ardia-app/src/telemetry_events.rs launch mark
 process-wide-mutable-static crates/ardia-app/src/telemetry_snapshot.rs the latest state snapshot for the settings-snapshot event; candidate for Bridge
 process-wide-mutable-static crates/ardia-app/src/text_services.rs the macOS text-services command channel, one services provider per process
 process-wide-mutable-static crates/ardia-app/src/update_prewarm.rs the staged-update prewarm child process for this running app bundle, one updater per process
+process-wide-mutable-static crates/ardia-app/src/updater_linux.rs the Linux updater's coordinator, saved settings and install kind, standing in for Sparkle, one updater per process
 process-wide-mutable-static crates/ardia-app/src/webkit/autofill.rs WebKit autofill book; per-coordinator, candidate for Bridge
 process-wide-mutable-static crates/ardia-app/src/webkit/certs.rs certificate transport writes for the process's WebKit network session
 process-wide-mutable-static crates/ardia-app/src/webkit/context_menu.rs WebKit context-menu search engine label and test dump path; per-coordinator, candidate for Bridge

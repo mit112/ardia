@@ -673,7 +673,8 @@ a `.sha256` file beside it (`sha256sum -c <asset>.sha256` checks a download):
   `sudo dnf upgrade` and `sudo zypper update` bring each stable release with the rest of the system, checked; nightlies
   stay on the release page, and a nightly install moves to the next stable through the repository, which sorts after
   it (`0.2.47~nightly.3` before `0.2.47`). Ardia says when a release is out but leaves installing it to dnf or zypper.
-  The repository files are `%config(noreplace)`, so an edit (`enabled=0`) survives upgrades. `sudo dnf remove ardia`
+  The repository files are `%config(noreplace)`, so an edit (`enabled=0`) survives upgrades, and Ardia's update
+  dialog then points to the release page instead of dnf or zypper. `sudo dnf remove ardia`
   or `sudo zypper remove ardia` leaves nothing behind outside your home folder but an imported key, which stays in
   rpm's keyring, and a repository file you edited, which rpm keeps as `ardia.repo.rpmsave`.
 - **Immutable distributions and any distribution with Flatpak: the `.flatpak`.**
@@ -906,7 +907,8 @@ command ([linux-ci.md](linux-ci.md) › Linux releases).
     first since `rpm-install-test.sh` hands zypper the first alternative. No build-id links, debuginfo or brp scripts, so the
     binaries ship as built;
   - the policy leaves out the `dev.ardia.linux.update` action: rpm owns the files, so `ardia-update kind` says
-    `managed` and Ardia never installs an update itself (Updates and kill switches);
+    `managed` and Ardia never installs an update itself, and `lib/ardia/package-manager` says `rpm` so the update
+    dialog gives the `.rpm`'s steps (Updates and kill switches); the build fails without `libardia_app.so`;
   - `%post` installs and loads the AppArmor profile where `/etc/apparmor.d/abi/4.0` exists and refreshes the desktop
     and icon caches; `%postun` takes the profile away only on removal (`$1` is 0), not on an upgrade;
   - `/etc/yum.repos.d/ardia.repo` (`scripts/linux/rpm/ardia.repo`) and `/etc/zypp/repos.d/ardia.repo`
@@ -975,7 +977,8 @@ command ([linux-ci.md](linux-ci.md) › Linux releases).
   package signed by another key are refused, over their signatures; the dependencies resolve, the older build
   upgrades to it from its file, its own file goes and `lib/ardia/chrome` becomes the relaunch script, `rpm --verify` passes, `rpm -qc` lists the two repository
   files, `ldd` finds every library, `ardia --version` runs, `chrome-sandbox` is setuid root, the desktop entries
-  validate, the policy has no update action, `ardia-update kind` is `managed`, and removing it leaves the file system
+  validate, the policy has no update action, `ardia-update kind` is `managed`, the package marker says `rpm`, and
+  removing it leaves the file system
   as it was (the desktop and icon caches the distribution regenerates aside), but for an edited `ardia.repo`, which
   rpm keeps as `ardia.repo.rpmsave`.
 - **Flatpak.** `linux_formats.py from-tarball --tarball <tarball> --version <version> --flatpak <path>` writes the
@@ -1011,10 +1014,10 @@ command ([linux-ci.md](linux-ci.md) › Linux releases).
     and Snap folders). A test reads the import table out of `ac_linux_import_readers.cc` and fails if a folder is
     missing from the grants.
   - **Updates.** `ardia-update kind` says `managed` inside a Flatpak, so Ardia only tells you about a release and
-    offers its page, saying to install the new `.flatpak` (it knows it is a Flatpak by its data folder under
-    `~/.var/app/dev.ardia.Ardia/`). It names no `flatpak update` command: the bundle has no remote, so that command
-    finds nothing. Once Ardia is on Flathub, naming `flatpak update` for a Flathub install needs `ardia-update` to
-    tell it from the bundle (#4078, [flathub.md](flathub.md) › What changes in Ardia).
+    offers its page, saying to install the new `.flatpak` (the build writes `flatpak` to
+    `/app/lib/ardia/package-manager`, and fails without `libardia_app.so`). It names no `flatpak update` command: the bundle has no remote, so that command
+    finds nothing. A Flathub build writes `flathub` there instead, and is told `flatpak update` ([flathub.md](flathub.md)
+    › What changes in Ardia).
   - **Known limits.** Native messaging hosts (password managers' browser bridges) run outside the sandbox, so
     Flatpak Ardia can't start them (#3642). Setting Ardia as the default browser from Settings needs `xdg-settings`,
     which the runtime lacks: set it in the desktop's settings (#3643). The bundle has no remote, so `flatpak update`
@@ -1027,13 +1030,13 @@ command ([linux-ci.md](linux-ci.md) › Linux releases).
   `ubuntu:24.04` and `fedora:43` containers: the runtime comes from Flathub, the ref is `app/dev.ardia.Ardia/x86_64/stable`
   at the release's version, `ardia --version` runs, the exported desktop entry opens links in the app and has its
   icon, `cobalt.ini` and zypak are there, the permissions hold the grants above and nothing more of the home folder,
-  `ardia-update kind` is `managed`, Ardia starts on Xvfb with a scratch data folder, loads a page and quits over
+  `ardia-update kind` is `managed`, the package marker says `flatpak`, Ardia starts on Xvfb with a scratch data folder, loads a page and quits over
   its control socket with renderers and no `--no-sandbox` through zypak, and `flatpak uninstall --delete-data` leaves no app, export or data folder.
   With `--drm` it also plays Widevine video in the first container ([linux-ci.md](linux-ci.md#widevine-check)).
 - **Arch.** `scripts/linux/arch/PKGBUILD` is the package `ardia-bin`: it downloads
   `Ardia-<version>-linux-x64.tar.xz` from the `v<version>` release, checks its pinned sha256 and installs it with the
   tarball's `install.sh`, then makes `chrome-sandbox` setuid root, as Arch's own `chromium` does, for kernels without
-  unprivileged user namespaces. `scripts/linux/arch/update-pkgbuild.sh <version> --package <tarball>` (or `--sha256`) sets
+  unprivileged user namespaces, and writes `pacman` to `/usr/lib/ardia/package-manager` for the update dialog. `scripts/linux/arch/update-pkgbuild.sh <version> --package <tarball>` (or `--sha256`) sets
   `pkgver` (`0.2.47-nightly.3` becomes `0.2.47nightly.3`, which pacman sorts before `0.2.47`), resets `pkgrel` and writes the matching `.SRCINFO` without makepkg;
   `update-pkgbuild.sh --check` fails when the committed `.SRCINFO` drifts from the PKGBUILD. The committed pair
   pins the 0.2.47-nightly.2 test build this was verified with, on purpose: its sha256 is a real tarball's, and every
@@ -1107,7 +1110,7 @@ command ([linux-ci.md](linux-ci.md) › Linux releases).
   `ubuntu:24.04` containers checks `kind` and its reasons (no OpenSSL needed, `noVerifier` without the verifier or
   with one that doesn't run), upgrades a `.deb`, a tarball (no `ardia.new`/`ardia.old` left, a process running from
   the old tree survives) and an AppImage as a user, and every refusal; in `archlinux` it installs the PKGBUILD and
-  checks `kind` is `managed`. The Rust workflow's `linux-update-helper` job runs it on every change to the helper,
+  checks `kind` is `managed` and the package marker says `pacman`. The Rust workflow's `linux-update-helper` job runs it on every change to the helper,
   the verifier or the packaging it reads.
 
 CI builds packages from a prebuilt engine instead of compiling Chromium; see [linux-ci.md](linux-ci.md).
@@ -1196,10 +1199,53 @@ caller: sync keys, sealing and opening files and passwords, and the recovery phr
 
 ### Updates and kill switches
 
-The GPUI app doesn't call `ArdiaUpdates` yet (#7143): only the retired web shell did. Its Settings › Updates shows the
-running build's version (`ARDIA_RELEASE_VERSION`, built into `libardia_app.so`) and channel, with the update toggle,
-channel picker and Check Now disabled under "Updates aren't set up for this build." What follows describes the engine
-API and the web shell that used it.
+- **GPUI app (#4078).** The GPUI app's updater (`crates/ardia-app/src/updater.rs`) runs on Linux with its own
+  platform layer (`updater_linux.rs`) in place of Sparkle, so the Mac's schedule (`update_cadence.rs`), the Update
+  button, Check Now, the channel switch and the Settings status lines all apply. It is set up in a release build
+  (`ARDIA_RELEASE_VERSION`) and, in an isolated instance (`--data-dir <folder>` or `ARDIA_DATA_DIR`; the GPUI app
+  passes `--user-data-dir` on to the engine and keeps its own data folder), with
+  `ARDIA_UPDATE_FEED=http://127.0.0.1:<port>/`, which serves the release list from `<feed>releases.json`.
+  - A check reads GitHub's release list from the app (`linux_update_kind.rs`, with the rules the retired web shell's
+    `updateReleases.ts` used: published, a Linux package, a github.com release page, newest for the channel). A newer
+    one lights the Update button; Check Now, or the Update button, shows the update dialog.
+  - The dialog runs `<lib dir>/ardia-update kind` itself, the way the engine's `installKind` does (clean environment,
+    10 s, cached unless it fails), because the GPUI app has no host verb that reaches `ArdiaUpdates.*`. For `managed`
+    it reads `<lib dir>/package-manager`, a one-line marker beside `libardia_app.so` that the `.rpm` build (`rpm`),
+    the release's Flatpak bundle (`flatpak`), the Flathub manifest `linux_formats.py flathub` writes (`flathub`) and
+    the Arch `PKGBUILD` (`pacman`) write; the tarball, `.deb` and AppImage ship none, and the `.rpm` and Flatpak
+    builds fail without `libardia_app.so` rather than ship unmarked. Only those four exact names count; anything
+    else, or no file, reads as another package manager.
+  - Every offer has Open Release Page and Later, and names a command only where its channel exists:
+    - Arch: build the new `ardia-bin` source package with `makepkg -si` (`ardia-bin` isn't on the AUR yet, so no AUR
+      helper is named);
+    - `.rpm`: for a stable release, `sudo dnf upgrade ardia` when `/etc/yum.repos.d/ardia.repo` has the repository
+      enabled and `sudo zypper update ardia` when `/etc/zypp/repos.d/ardia.repo` does (the `.rpm` installs both; enabled
+      means an `[ardia]` section whose `enabled` isn't `0`, `false`, `no` or `off`), each named only for its own file;
+      the release page for a nightly, which the repository doesn't carry, or when neither file has it enabled;
+    - the Flatpak bundle: install the new `.flatpak` (the bundle has no remote, so no `flatpak update`);
+    - Flathub: `flatpak update` or the software centre for a stable release once Flathub has published it, which can
+      be a few hours after the GitHub release ([flathub.md](flathub.md)), and the release page for a nightly;
+    - any other managed install: its package manager or the release page.
+
+    A `.deb`, tarball or AppImage is offered the release page too: the GPUI app doesn't run the engine's self-update
+    yet (#7143).
+  - Telemetry: `update_checks_asked`, `update_checks_automatic`, `update_check_failures`, `update_checks_found`,
+    `update_offers_managed_<pacman|rpm|flatpak|flathub|package>` (counted once the dialog with that install's steps
+    has opened; a dialog that couldn't open, or a background instance, counts nothing), `update_release_page_opens`,
+    `update_notices_dismissed`, plus the Mac's `update_checks_scheduled_*`, `update_button_shown` and
+    `update_button_clicks`. Watch the managed offers against `update_release_page_opens`, and
+    `update_offers_managed_package` for managed installs with no marker. An `.rpm` offer that opens no page doesn't
+    show what the install did next: `rpm_repo_check` counts repository metadata fetches, which a refresh makes without
+    installing anything, so it can't confirm an update or tie one to an offer.
+  - Settings it keeps (channel, automatic checks, last check) go in `updater.json` in the data folder.
+  - The dialog is Ardia's alert (`ardia_ui::alert`), a small window of its own in the browser's colours, so a web
+    page never draws over it the way it would over an overlay inside the browser window. GPUI's fallback prompt,
+    which other Linux dialogs still use, now wraps its title and message to the dialog's width
+    (`third_party/gpui/gpui/src/window/prompts.rs`) instead of cutting them off at one line.
+
+The GPUI app checks for updates itself (above) but doesn't call `ArdiaUpdates` yet (#7143), so it never installs an
+update: a `.deb`, tarball or AppImage gets the release page. What follows describes the engine API and the web shell
+that used it.
 
 - **Check.** With an engine that serves `ArdiaUpdates.releases`, Settings › General shows Updates. The host reads
   GitHub's release list for ardia-browser/ardia (`ac_linux_updates.cc`: a cookieless GET of a fixed URL, at most
@@ -1216,8 +1262,8 @@ API and the web shell that used it.
   offered the release page (Open Release Page, or the toast's View): a Flatpak to install the new `.flatpak`, the
   others the new `.rpm` or the new Arch source package to build with `makepkg -si`. No command is copied: an `.rpm`
   install updates through `dnf upgrade` or `zypper update` from Ardia's repository, but `ardia-update kind` says only
-  `managed`, so the dialog can't tell an Arch install from an `.rpm` and name that command; it needs the engine to
-  accept a finer kind (#4078). When Check Now runs in Settings and no regular window is open to show the page, a dialog gives
+  `managed`, so the web shell's dialog couldn't tell an Arch install from an `.rpm` and name that command; the GPUI app
+  reads the package marker for that (above). When Check Now runs in Settings and no regular window is open to show the page, a dialog gives
   its link with Copy Link instead. A failed download or install falls back to the release page once and isn't retried automatically.
 - **Self-update.** `ac_linux_self_update.cc` serves `ArdiaUpdates.installKind`, `update(version)`, `status()`,
   `claimOutcome(run)` and `restart`; the rules are in `ac_linux_self_update_policy.h`. The engine owns each run, so it

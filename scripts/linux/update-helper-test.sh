@@ -24,7 +24,8 @@ string, a concurrent run, a relative folder and an AppImage replaced after
 Ardia started, that the reads it makes as the user hold no descriptor to its
 private copies, and that its watchdog stops a stalled step. In archlinux (default) it
 installs the AUR PKGBUILD built from the OLD tarball and checks kind is
-managed. The deb upgrade and the pacman install also check that the package
+managed and that the update dialog is told pacman installed it. The deb
+upgrade and the pacman install also check that the package
 still owns lib/ardia/chrome, which is how a helper from before the binary
 was renamed ardia tells what kind of install it is updating.
 
@@ -509,6 +510,8 @@ pacman -U --noconfirm -dd /home/builder/build/*.pkg.tar.* >/dev/null
 got=$(su builder -c '/usr/lib/ardia/ardia-update kind')
 if [[ "$got" == managed ]]; then echo "ok   pacman install kind: managed"; else echo "FAIL pacman install kind: wanted managed, got '$got'"; exit 1; fi
 if pacman -Qqo -- /usr/lib/ardia/chrome >/dev/null 2>&1; then echo "ok   a helper from before the rename still finds the pacman install by lib/ardia/chrome"; else echo "FAIL pacman owns no lib/ardia/chrome, so a helper from before the rename reads the install as unmanaged"; exit 1; fi
+marker=$(cat /usr/lib/ardia/package-manager 2>&1 || true)
+if [[ "$marker" == pacman ]]; then echo "ok   the update dialog is told pacman installed it"; else echo "FAIL the app isn't told pacman installed Ardia: '$marker'"; exit 1; fi
 echo "all checks passed"
 CHECK
 

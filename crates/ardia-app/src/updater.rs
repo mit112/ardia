@@ -285,7 +285,7 @@ fn configured_from(info: impl Fn(&str) -> Option<String>) -> bool {
         .or_else(|| info("SUFeedURL"))
         .unwrap_or_default();
     let key = info("SUPublicEDKey").unwrap_or_default();
-    feed_configured(&feed, &key)
+    feed_configured(&feed, &key) || platform::keyless_feed(&feed)
 }
 
 pub struct Updater {
@@ -1709,6 +1709,10 @@ mod platform {
     pub const CHOICE_INSTALL: isize = 1;
     pub const CHOICE_DISMISS: isize = 2;
 
+    pub fn keyless_feed(_feed: &str) -> bool {
+        false
+    }
+
     pub fn attach(_coordinator: &std::sync::Arc<crate::coordinator::AppCoordinator>) {}
     pub fn held_update_dropped() {}
     pub fn remember_install_failure(_build: u64) {}
@@ -2334,7 +2338,14 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(target_os = "linux")]
+#[path = "updater_linux.rs"]
+mod platform;
+
+#[cfg(target_os = "linux")]
+pub(crate) use platform::present_notice;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod platform {
     pub fn attach(_coordinator: &std::sync::Arc<crate::coordinator::AppCoordinator>) {}
     pub fn held_update_dropped() {}
@@ -2353,6 +2364,9 @@ mod platform {
     }
     pub fn info_string_peek(key: &str) -> Option<String> {
         info_string(key)
+    }
+    pub fn keyless_feed(_feed: &str) -> bool {
+        false
     }
     pub fn default_string(_key: &str) -> Option<String> {
         None
@@ -2560,6 +2574,9 @@ mod platform {
             "SUPublicEDKey" => Some(base64::engine::general_purpose::STANDARD.encode(feed().key)),
             _ => None,
         }
+    }
+    pub fn keyless_feed(_feed: &str) -> bool {
+        false
     }
     pub fn default_string(key: &str) -> Option<String> {
         with_prefs(|prefs| prefs.string(key)).flatten()

@@ -187,7 +187,7 @@ pub(crate) fn carry_consent_with_updates(store: &ardia_state::BrowserStore) {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Carried(Token);
+pub struct Carried(Token);
 
 pub(crate) fn carried() -> Carried {
     Carried(token())

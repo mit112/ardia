@@ -237,6 +237,7 @@ class RpmTests(unittest.TestCase):
                 shutil.copyfile(ELF, runtime / name)
                 (runtime / name).chmod(0o755)
             (runtime / 'ardia-launch').write_text('#!/usr/bin/env bash\n')
+            shutil.copyfile(ELF, runtime / formats.APP_LIBRARY_NAME)
             (root / 'share/applications').mkdir(parents=True)
             for name, entry in formats.desktop_entries().items():
                 (root / 'share/applications' / name).write_text(entry)
@@ -255,6 +256,7 @@ class RpmTests(unittest.TestCase):
         self.assertIn('libsecret-1.so.0()(64bit)', requires)
         self.assertRegex(listing, r'-rwsr-xr-x\s+1 root\s+root .* /usr/lib/ardia/chrome-sandbox\n')
         self.assertRegex(listing, r'/usr/bin/ardia -> \.\./lib/ardia/ardia-launch\n')
+        self.assertRegex(listing, r'-rw-r--r--\s+1 root\s+root .* /usr/lib/ardia/package-manager\n')
         self.assertNotRegex(listing, r'(?m)^\S+\s+\d+ (?!root\s+root)')
         for name in formats.desktop_entries():
             self.assertRegex(listing, rf'-rw-r--r--\s+1 root\s+root .* /usr/share/applications/{re.escape(name)}\n')
@@ -400,6 +402,78 @@ class RpmRepositoryTests(unittest.TestCase):
             self.assertEqual((folder / 'count').read_text().strip(), '3')
             self.assertEqual((keys / 'first.asc').read_text(), 'the committed key\n')
             self.assertEqual(sorted(path.name for path in keys.iterdir()), ['first.asc'])
+
+
+class PackageManagerMarkerTests(unittest.TestCase):
+    def staged_root(self, scratch, app=True):
+        root = pathlib.Path(scratch) / 'ardia'
+        runtime = root / 'lib/ardia'
+        runtime.mkdir(parents=True)
+        if app:
+            (runtime / formats.APP_LIBRARY_NAME).write_bytes(b'\x7fELF')
+        (root / 'share/applications').mkdir(parents=True)
+        for name, entry in formats.desktop_entries().items():
+            (root / 'share/applications' / name).write_text(entry)
+        (root / 'share/polkit-1/actions').mkdir(parents=True)
+        shutil.copyfile(LINUX / 'dev.ardia.linux.policy', root / 'share/polkit-1/actions/dev.ardia.linux.policy')
+        (root / 'share/apparmor.d').mkdir(parents=True)
+        shutil.copyfile(LINUX / 'ardia.apparmor', root / 'share/apparmor.d/ardia')
+        return root
+
+    def test_the_rpm_tree_tells_the_app_rpm_installed_it(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            tree = pathlib.Path(scratch) / 'tree'
+            formats.stage_rpm_tree(self.staged_root(scratch), tree, '0.2.48')
+            marker = tree / 'usr/lib/ardia/package-manager'
+            self.assertEqual(marker.read_text(), 'rpm\n')
+            self.assertEqual(marker.stat().st_mode & 0o777, 0o644)
+
+    def test_an_rpm_tree_without_the_app_fails_instead_of_shipping_unmarked(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            with self.assertRaisesRegex(ValueError, 'has no libardia_app.so to mark as installed by rpm'):
+                formats.stage_rpm_tree(self.staged_root(scratch, app=False), pathlib.Path(scratch) / 'tree', '0.2.48')
+
+    def test_the_flatpak_build_tells_the_app_flatpak_installed_it_and_fails_without_the_app(self):
+        ardia = formats.flatpak_manifest(FlatpakTests.SOURCE)['modules'][1]
+        [command] = [line for line in ardia['build-commands'] if formats.PACKAGE_MANAGER_MARKER in line]
+        with tempfile.TemporaryDirectory() as scratch:
+            app = pathlib.Path(scratch) / 'app'
+            local = command.replace('/app/', f'{app}/')
+            (app / 'lib/ardia').mkdir(parents=True)
+            self.assertNotEqual(subprocess.run(['sh', '-ec', local]).returncode, 0)
+            self.assertFalse((app / 'lib/ardia/package-manager').exists())
+            (app / 'lib/ardia' / formats.APP_LIBRARY_NAME).write_bytes(b'\x7fELF')
+            self.assertEqual(subprocess.run(['sh', '-ec', local]).returncode, 0)
+            self.assertEqual((app / 'lib/ardia/package-manager').read_text(), 'flatpak\n')
+
+    def test_only_the_flathub_manifest_tells_the_app_flathub_installed_it(self):
+        def marker_line(manifest):
+            return [line for line in manifest['modules'][1]['build-commands'] if formats.PACKAGE_MANAGER_MARKER in line]
+        self.assertIn(' echo flatpak > ', marker_line(formats.flatpak_manifest(FlatpakTests.SOURCE))[0])
+        self.assertIn(' echo flathub > ', marker_line(formats.flatpak_manifest(FlatpakTests.SOURCE, 'flathub'))[0])
+        for manager in ('rpm', 'pacman', '', None):
+            with self.assertRaisesRegex(ValueError, 'marked flatpak'):
+                formats.flatpak_manifest(FlatpakTests.SOURCE, manager)
+        with tempfile.TemporaryDirectory() as scratch:
+            result = run(sys.executable, LINUX / 'linux_formats.py', 'flathub', '--version', '0.2.49', '--sha256', DIGEST, '--out', scratch)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((pathlib.Path(scratch) / 'dev.ardia.Ardia.json').read_text())
+        self.assertIn(' echo flathub > ', marker_line(manifest)[0])
+
+    def test_the_arch_package_writes_the_same_marker_the_formats_write(self):
+        line = f"""  printf '%s\\n' {formats.package_manager_line('pacman')} > "$pkgdir/usr/lib/ardia/{formats.PACKAGE_MANAGER_MARKER}"\n"""
+        self.assertIn(line, (ARCH / 'PKGBUILD').read_text())
+
+    def test_the_app_reads_the_marker_the_packages_write(self):
+        reader = (REPO / 'crates/ardia-app/src/linux_update_kind.rs').read_text()
+        self.assertIn(f'pub const MARKER_NAME: &str = "{formats.PACKAGE_MANAGER_MARKER}";', reader)
+        for manager in formats.PACKAGE_MANAGERS:
+            self.assertIn(f'"{manager}" => ', reader)
+
+    def test_only_managers_ardia_packages_for_are_written(self):
+        for manager in ('dpkg', '', 'pacman; rm -rf /', None):
+            with self.assertRaisesRegex(ValueError, 'no package manager named'):
+                formats.package_manager_line(manager)
 
 
 class FlatpakTests(unittest.TestCase):

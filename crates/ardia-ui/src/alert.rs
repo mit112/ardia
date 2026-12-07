@@ -371,6 +371,16 @@ pub fn open_alert(
     on_choice: impl FnMut(usize, &mut App) -> AfterChoice + 'static,
     on_closed: impl FnOnce(&mut App) + 'static,
 ) -> anyhow::Result<WindowHandle<AlertView>> {
+    open_alert_with(cx, spec, default_palette, on_choice, on_closed)
+}
+
+pub fn open_alert_with(
+    cx: &mut App,
+    spec: AlertSpec,
+    palette: impl FnOnce(gpui::WindowAppearance) -> Palette + 'static,
+    on_choice: impl FnMut(usize, &mut App) -> AfterChoice + 'static,
+    on_closed: impl FnOnce(&mut App) + 'static,
+) -> anyhow::Result<WindowHandle<AlertView>> {
     #[cfg(target_os = "linux")]
     anyhow::ensure!(!cx.displays().is_empty(), "an alert needs a display");
     anyhow::ensure!(!spec.buttons.is_empty(), "an alert needs a button");
@@ -381,7 +391,7 @@ pub fn open_alert(
     let (bounds, most) = placement(cx);
     let on_choice: ChoiceHandler = Box::new(on_choice);
     let handle = cx.open_window(window_options(bounds), move |window, cx| {
-        let p = default_palette(window.appearance());
+        let p = palette(window.appearance());
         let view = cx.new(|cx| {
             let view = AlertView::new(spec, p, on_choice, window, cx).most_height(most);
             cx.on_release(move |_, cx| cx.defer(on_closed)).detach();
@@ -560,6 +570,21 @@ mod tests {
             .expect("open");
         cx.run_until_parked();
         assert_eq!(*picks.borrow(), vec![0]);
+    }
+
+    #[gpui::test]
+    fn an_alert_paints_with_the_palette_it_is_given(cx: &mut TestAppContext) {
+        let dark = default_palette(gpui::WindowAppearance::Dark);
+        let light = default_palette(gpui::WindowAppearance::Light);
+        assert_ne!(dark.panel, light.panel);
+        let handle = cx
+            .update(|cx| {
+                open_alert_with(cx, spec(), move |_| dark, |_, _| AfterChoice::Close, |_| {})
+            })
+            .expect("opened");
+        cx.run_until_parked();
+        let painted = handle.read_with(cx, |view, _| view.p.panel).expect("open");
+        assert_eq!(painted, dark.panel);
     }
 
     #[test]

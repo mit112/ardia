@@ -122,12 +122,13 @@ impl Render for FallbackPromptRenderer {
             .overflow_hidden()
             .p_3()
             .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .justify_around()
-                    .child(div().overflow_hidden().child(self.message.clone())),
+                div().w_full().flex().flex_row().justify_around().child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .text_center()
+                        .child(self.message.clone()),
+                ),
             )
             .children(self.detail.clone().map(|detail| {
                 div()
@@ -137,7 +138,7 @@ impl Render for FallbackPromptRenderer {
                     .justify_around()
                     .text_sm()
                     .mb_2()
-                    .child(div().child(detail))
+                    .child(div().w_full().min_w_0().text_center().child(detail))
             }))
             .children(self.actions.iter().enumerate().map(|(ix, action)| {
                 div()

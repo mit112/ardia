@@ -94,6 +94,8 @@ pub mod link_clicks;
 pub mod link_sources;
 pub mod links;
 pub mod linux_page_keys;
+#[cfg(any(target_os = "linux", test))]
+pub mod linux_update_kind;
 pub mod little_handoff;
 pub mod live;
 pub mod load_focus;

@@ -142,6 +142,9 @@ echo "ok   Import reads host browser profiles at \$XDG_CONFIG_HOME and ~/.mozill
 kind=$(flatpak run --command=/app/lib/ardia/ardia-update "$app" kind) || fail "ardia-update kind exited $?"
 [ "$kind" = managed ] || fail "ardia-update kind says $kind, not managed"
 echo "ok   updates are left to Flatpak (ardia-update kind: managed)"
+marker=$(flatpak run --command=cat "$app" /app/lib/ardia/package-manager 2>&1) || fail "no package-manager marker in the Flatpak: $marker"
+[ "$marker" = flatpak ] || fail "the app is not told Flatpak installed Ardia: $marker"
+echo "ok   the update dialog is told Flatpak installed it"
 Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
 for _ in $(seq 1 20); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.5; done
 [ -S /tmp/.X11-unix/X99 ] || { cat /tmp/xvfb.log; fail "Xvfb did not start"; }

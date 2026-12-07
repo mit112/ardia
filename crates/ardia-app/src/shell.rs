@@ -345,6 +345,10 @@ impl Shell {
                 ardia_ui::settings::request_plugin_page(&name, cx);
                 self.open_utility(UtilityWindowKind::Settings, cx);
             }
+            #[cfg(target_os = "linux")]
+            ShellEffect::UpdateNotice(notice, carried) => {
+                self.show_update_notice(notice, carried, cx)
+            }
             ShellEffect::Confirm(request) => {
                 let coordinator = self.coordinator.clone();
                 let shown = request
@@ -735,6 +739,29 @@ impl Shell {
                 .detach(),
             None => ask_without_a_window(&self.coordinator, question, unanswerable, answer),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn show_update_notice(
+        &mut self,
+        notice: crate::linux_update_kind::UpdateNotice,
+        carried: crate::counted::Carried,
+        cx: &mut App,
+    ) {
+        let state = self.coordinator.store().snapshot();
+        let shown_in = self
+            .coordinator
+            .focused_window()
+            .map(|window| window.as_str().to_owned())
+            .unwrap_or_default();
+        let palette = move |appearance| ardia_ui::look::Look::new(&state, &shown_in, appearance).p;
+        let coordinator = Arc::downgrade(&self.coordinator);
+        crate::updater::present_notice(cx, notice, carried, palette, move |url| {
+            coordinator
+                .upgrade()
+                .ok_or_else(|| "Ardia is quitting".to_owned())?
+                .open_in_tab_of(None, url)
+        });
     }
 
     fn open_browser_window(
