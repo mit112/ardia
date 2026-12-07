@@ -13,7 +13,7 @@ use super::{
     settle_now,
 };
 use crate::coordinator::{AppCoordinator, ShellEffect};
-use crate::linux_update_kind::{self as kind, UpdateNotice};
+use crate::linux_update_kind::{self as kind, InstallKind, UpdateNotice};
 use crate::linux_updates::{self as updates, Backend, Feed, Install, Installed, Ready, Session};
 use crate::windows_updates::Prefs;
 
@@ -249,6 +249,12 @@ fn keep_offer(channel: UpdateChannel, install: Install, offer: updates::Offer, d
         downloaded,
     }));
     note_later(SwitchEvent::Found(shown));
+}
+
+fn shows_steps(found: &Found, channel: UpdateChannel) -> bool {
+    found.channel == channel
+        && found.offer.package.is_none()
+        && found.install.kind != InstallKind::HelperFailed
 }
 
 fn show(notice: UpdateNotice) {
@@ -581,7 +587,7 @@ impl Sparkle {
             found
                 .borrow()
                 .as_ref()
-                .filter(|found| found.channel == channel && found.offer.package.is_none())
+                .filter(|found| shows_steps(found, channel))
                 .map(|found| (found.install.clone(), found.offer.clone()))
         });
         match managed {
@@ -739,6 +745,36 @@ mod tests {
             kind: ardia_update_core::PackageKind::Deb,
             folder,
         }
+    }
+
+    #[test]
+    fn update_shows_steps_only_for_an_install_whose_kind_was_read() {
+        let found = |kind| Found {
+            channel: UpdateChannel::Stable,
+            install: Install {
+                kind,
+                manager: PackageManager::Rpm,
+                repositories: RpmRepositories::NONE,
+            },
+            offer: updates::Offer {
+                version: "0.2.99".to_owned(),
+                manifest: Vec::new(),
+                signature: Vec::new(),
+                package: None,
+            },
+        };
+        assert!(shows_steps(
+            &found(InstallKind::Managed),
+            UpdateChannel::Stable
+        ));
+        assert!(!shows_steps(
+            &found(InstallKind::Managed),
+            UpdateChannel::Nightly
+        ));
+        assert!(
+            !shows_steps(&found(InstallKind::HelperFailed), UpdateChannel::Stable),
+            "a kind the helper couldn't report is read again instead"
+        );
     }
 
     #[test]
